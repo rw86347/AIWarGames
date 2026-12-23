@@ -41,6 +41,7 @@ the app and `ttt_weights.json` together in `TTT/`.
 | `Chess/chess_network.png` | Diagram of the chess network. |
 | `Chess/README.md` | Architecture, build, run, and rules notes. |
 | `Chess/chess_duel_kit/` | Shareable shortMSG chess duel kit: shared chess rules and communication protocol, with a plug-in hook for your own AI. |
+| `Chess/Chess Duel Source/` | Native macOS SwiftUI Chess app with Staunton piece icons, Local / Bonjour (`_chessduel._tcp`) / encrypted `shortMessage` play, QR code exchange, and runtime `chess_weights.json` loading. Build with `./build.command`; it creates `Chess Duel.app` beside the source folder. |
 
 Build and run the chess trainer:
 
@@ -52,5 +53,5 @@ clang -O2 -Wall -Wextra -o chess_wargames chess_wargames.c -lncurses -lm
 
 ## Notes
 
-Compiled programs (`ttt_wargames`, `chess_wargames`) and `Grid Duel Peer.app` are not
+Compiled programs (`ttt_wargames`, `chess_wargames`), `Grid Duel Peer.app`, and `Chess Duel.app` are not
 tracked in git; build them from source with the commands above.

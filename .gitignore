@@ -19,3 +19,5 @@ TTT/ttt_wargames.c
 TTT/ttt_weights.json
 Chess/chess_wargames.c
 Chess/chess_weights.json
+Chess Duel.app/
+ChessDuelTests
