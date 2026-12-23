@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Grid Duel Peer</string>
+<key>CFBundleExecutable</key><string>GridDuel</string>
+<key>CFBundleIdentifier</key><string>local.gridduel.mac</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleIconFile</key><string>Grid.icns</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSLocalNetworkUsageDescription</key><string>Find nearby Tic-Tac-Toe tables and exchange moves with the other Mac.</string>
+<key>NSBonjourServices</key><array><string>_gridduel._tcp</string></array>
+</dict></plist>

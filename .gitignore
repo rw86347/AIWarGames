@@ -1,0 +1,8 @@
+.DS_Store
+*.tmp
+*.o
+GridDuelTests
+Grid Duel Peer.app/
+TTT/ttt_wargames
+Chess/chess_wargames
+original-backup/
