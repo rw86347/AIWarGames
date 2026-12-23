@@ -7,6 +7,17 @@ A clean, self-contained, shareable C + Python library that bundles:
 
 ---
 
+## Competition Rule (Important)
+
+**We cannot change the rules engine or the communication/protocol layer.**
+To keep matches fair and compatible between both players, treat the following files as read-only:
+- **Rules engine:** `c/chess_rules.{h,c}` and `python/chess_duel/rules.py`
+- **Communication & protocol:** `c/shortmsg_client.{h,c}`, `c/shortmessage/`, `c/chess_duel.{h,c}`, `python/chess_duel/shortmsg.py`, `python/chess_duel/_shortmessage_core.py`, `python/chess_duel/protocol.py`, and `PROTOCOL.md`
+
+Only build your own AI behind the plug-in hook (`ChessMoveCallback` in C or `choose_move(board)` in Python) or load your own model/weights.
+
+---
+
 ## Folder Structure
 
 ```

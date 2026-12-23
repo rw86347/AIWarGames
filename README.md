@@ -3,6 +3,13 @@
 Classic games where each player can bring their own AI model to compete.
 The repository has two sections: **TTT/** (tic-tac-toe) and **Chess/**.
 
+## Competition Rules (Important)
+
+**Do not modify the shared rules engine or the communication/protocol layer.**
+Both sides must run the exact same game rules and transport/protocol code unmodified:
+- **Tic-Tac-Toe:** keep the Bonjour `_gridduel._tcp` (`gridduel/1`) communication and board rules in `TTT/Grid Duel Peer Source/` unchanged; only swap or train your own AI weights (`ttt_weights.json`) or AI move logic.
+- **Chess:** keep the shared rules engine (`chess_rules.*` / `rules.py`), `shortMessage` transport (`shortmsg_client.*` / `shortmsg.py`), and `chessduel/1` protocol (`chess_duel.*` / `protocol.py` / `PROTOCOL.md`) in `Chess/chess_duel_kit/` unchanged; only plug in your own AI move-selection callback or weights.
+
 ## TTT/ — Tic-Tac-Toe
 
 | Item | What it is |
