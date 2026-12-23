@@ -6,3 +6,10 @@ Grid Duel Peer.app/
 TTT/ttt_wargames
 Chess/chess_wargames
 original-backup/
+__pycache__/
+*.pyc
+*.a
+identity.json
+Chess/chess_duel_kit/c/test_chess_duel
+Chess/chess_duel_kit/c/example_random_bot
+Chess/chess_duel_kit/c/example_weights_bot

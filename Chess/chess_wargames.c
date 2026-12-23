@@ -479,14 +479,14 @@ static int insufficient_material(const Pos *p) {
     /* K+N vs K, K+B vs K */
     if (wn + wb == 1 && bn + bb == 0) return 1;
     if (bn + bb == 1 && wn + wb == 0) return 1;
-    /* K+B vs K+B (ignore bishop color for simplicity — still a drawish claim we treat as draw only if both single bishops; OK) */
+    /* K+B vs K+B (ignore bishop color for simplicity -- still a drawish claim we treat as draw only if both single bishops; OK) */
     if (wn == 0 && bn == 0 && wb == 1 && bb == 1) return 1;
     return 0;
 }
 
 /* Terminal classification for side who just moved:
  * After a move, opponent (side to move) faces the position.
- * Returns: 1 = side-to-move wins? No —
+ * Returns: 1 = side-to-move wins? No --
  * We return from the perspective of the player about to move:
  *   OUTCOME_NONE = 0 ongoing
  *   OUTCOME_LOSS = -1 side-to-move is mated (they lose)
@@ -1207,50 +1207,54 @@ static int periodic_autosave(Trainer *t, char *err, size_t errsz) {
 }
 
 /* ----------------------------- Display / UI ----------------------------- */
-enum { CP_TEXT=1, CP_W, CP_B, CP_HL, CP_BAR, CP_DIM, CP_TITLE, CP_MSG };
+enum { CP_TEXT=1, CP_W, CP_B, CP_HL, CP_BAR, CP_DIM, CP_TITLE, CP_MSG, CP_GRID };
+
+#define BOARD_W 37          /* "8 " + "| x " * 8 + "|" + " 8" */
+#define BOARD_H 19          /* files + (border + rank) * 8 + border + files */
+#define PANEL_W 44
+#define REDRAW_INTERVAL 0.040   /* ~25 FPS cap on terminal redraws */
 
 typedef struct {
-    int speed;   /* 0..9 */
+    int speed;   /* 0..9 ; 9 = full speed (no delay) */
     int paused;
     int turbo;
     char msg[400];
     double msg_until;
-    int use_unicode;
 } UI;
 
 static const int SPEED_DELAY[10] = { 900, 600, 400, 250, 150, 80, 40, 15, 5, 0 };
 static const int SPEED_GPF[10]   = { 1, 1, 1, 1, 1, 1, 2, 4, 10, 25 };
+
+static double last_draw_time = -1e9;
+static double gps_value = 0.0;      /* displayed games/sec */
+static double gps_t0 = 0.0;
+static long gps_g0 = 0;
 
 static void ui_set_msg(UI *ui, const char *m, double secs) {
     snprintf(ui->msg, sizeof ui->msg, "%s", m);
     ui->msg_until = now_sec() + secs;
 }
 
-static int detect_unicode(void) {
-    const char *lang = getenv("LANG");
-    const char *lc = getenv("LC_ALL");
-    const char *s = lc && *lc ? lc : lang;
-    if (!s) return 0;
-    return (strstr(s, "UTF-8") || strstr(s, "utf8") || strstr(s, "UTF8")) ? 1 : 0;
+/* White: P N B R Q K   Black: p n b r q k   empty: ' ' */
+static char piece_letter(int pc) {
+    switch (pc) {
+        case WP: return 'P'; case WN: return 'N'; case WB: return 'B';
+        case WR: return 'R'; case WQ: return 'Q'; case WK: return 'K';
+        case BP: return 'p'; case BN: return 'n'; case BB: return 'b';
+        case BR: return 'r'; case BQ: return 'q'; case BK: return 'k';
+    }
+    return ' ';
 }
 
-static const char *piece_glyph(int pc, int unicode) {
-    if (!pc) return unicode ? "·" : ".";
-    if (unicode) {
-        switch (pc) {
-            case WP: return "♙"; case WN: return "♘"; case WB: return "♗";
-            case WR: return "♖"; case WQ: return "♕"; case WK: return "♔";
-            case BP: return "♟"; case BN: return "♞"; case BB: return "♝";
-            case BR: return "♜"; case BQ: return "♛"; case BK: return "♚";
-        }
+static void move_to_text(const Move *m, char *out, size_t n) {
+    char promo[2] = { 0, 0 };
+    if (m->promo) {
+        char c = piece_letter(m->promo);
+        promo[0] = (char)tolower((unsigned char)c);
     }
-    switch (pc) {
-        case WP: return "P"; case WN: return "N"; case WB: return "B";
-        case WR: return "R"; case WQ: return "Q"; case WK: return "K";
-        case BP: return "p"; case BN: return "n"; case BB: return "b";
-        case BR: return "r"; case BQ: return "q"; case BK: return "k";
-    }
-    return "?";
+    snprintf(out, n, "%c%d%c%d%s",
+             'a' + COL(m->from), ROW(m->from) + 1,
+             'a' + COL(m->to), ROW(m->to) + 1, promo);
 }
 
 static void put_center(int row, const char *s, int attr) {
@@ -1261,56 +1265,112 @@ static void put_center(int row, const char *s, int attr) {
     mvaddnstr(row, col, s, COLS);
 }
 
-static void draw_board_pos(const Pos *p, int top, int left, int hi_from, int hi_to, int unicode) {
+/* ASCII board with grid lines:
+ *       a   b   c   d   e   f   g   h
+ *     +---+---+---+---+---+---+---+---+
+ *   8 | r | n | b | q | k | b | n | r | 8
+ *     +---+---+---+---+---+---+---+---+
+ *     ...
+ */
+static void draw_board_pos(const Pos *p, int top, int left, int hi_from, int hi_to) {
     int r, c;
+    int grid = COLOR_PAIR(CP_GRID);
     attrset(COLOR_PAIR(CP_DIM));
-    mvprintw(top, left + 3, "a  b  c  d  e  f  g  h");
+    mvaddstr(top, left + 4, "a   b   c   d   e   f   g   h");
     for (r = 7; r >= 0; r--) {
-        int row = top + 1 + (7 - r);
-        mvprintw(row, left, "%d ", r + 1);
+        int brow = top + 1 + (7 - r) * 2;   /* border line above rank r */
+        int row = brow + 1;                  /* piece line */
+        attrset(grid);
+        mvaddstr(brow, left + 2, "+---+---+---+---+---+---+---+---+");
+        attrset(COLOR_PAIR(CP_DIM));
+        mvprintw(row, left, "%d", r + 1);
         for (c = 0; c < 8; c++) {
             int sq = SQ(r, c);
             int pc = p->sq[sq];
-            int dark = ((r + c) & 1) == 0;
             int hl = (sq == hi_from || sq == hi_to);
-            if (hl) attrset(COLOR_PAIR(CP_HL) | A_BOLD);
+            int col = left + 3 + c * 4;
+            attrset(grid);
+            mvaddch(row, left + 2 + c * 4, '|');
+            if (hl) attrset(COLOR_PAIR(CP_HL) | A_BOLD | A_REVERSE);
             else if (IS_WHITE(pc)) attrset(COLOR_PAIR(CP_W) | A_BOLD);
             else if (IS_BLACK(pc)) attrset(COLOR_PAIR(CP_B) | A_BOLD);
-            else attrset(COLOR_PAIR(dark ? CP_DIM : CP_TEXT));
-            mvprintw(row, left + 2 + c * 3, " %s ", piece_glyph(pc, unicode));
+            else attrset(COLOR_PAIR(CP_TEXT));
+            mvaddch(row, col, ' ');
+            mvaddch(row, col + 1, (chtype)piece_letter(pc));
+            mvaddch(row, col + 2, ' ');
         }
+        attrset(grid);
+        mvaddch(row, left + 2 + 8 * 4, '|');
         attrset(COLOR_PAIR(CP_DIM));
-        mvprintw(row, left + 2 + 8 * 3, " %d", r + 1);
+        mvprintw(row, left + BOARD_W - 1, "%d", r + 1);
     }
-    mvprintw(top + 9, left + 3, "a  b  c  d  e  f  g  h");
+    attrset(grid);
+    mvaddstr(top + 17, left + 2, "+---+---+---+---+---+---+---+---+");
+    attrset(COLOR_PAIR(CP_DIM));
+    mvaddstr(top + 18, left + 4, "a   b   c   d   e   f   g   h");
 }
 
-static void draw_stats(const Trainer *t, const UI *ui, const char *result, int top) {
-    char line[256];
+/* Side panel. Each line is clipped to PANEL_W so it never wraps. */
+static void panel_line(int row, int col, int attr, const char *s) {
+    attrset(attr);
+    mvaddnstr(row, col, s, PANEL_W);
+}
+
+static void draw_panel(const Trainer *t, const UI *ui, const char *result,
+                       const Pos *pos, int ply, const char *lastmv, int top, int col) {
+    char b[512];
+    int y = top;
     long total = t->wins_w + t->wins_b + t->draws;
     double wr = total ? 100.0 * t->wins_w / total : 0;
     double br = total ? 100.0 * t->wins_b / total : 0;
     double dr = total ? 100.0 * t->draws / total : 0;
-    attrset(COLOR_PAIR(CP_TEXT));
-    mvprintw(top, 2, "Games %ld   W:%ld (%.0f%%)  B:%ld (%.0f%%)  D:%ld (%.0f%%)   eps=%.3f  lr=%.4g",
-             t->games, t->wins_w, wr, t->wins_b, br, t->draws, dr, t->eps, t->lr);
-    mvprintw(top + 1, 2, "Net %d→%d→%d  (%ld params each)   weights: %s",
-             NIN, NH, NOUT, net_param_count(), weights_path);
-    mvprintw(top + 2, 2, "Speed %d  %s%s  autosave every %ld  (saved@%ld, autosaves=%ld)",
-             ui->speed, ui->paused ? "[PAUSED] " : "", ui->turbo ? "[TURBO] " : "",
+    int txt = COLOR_PAIR(CP_TEXT), hi = COLOR_PAIR(CP_HL) | A_BOLD;
+
+    panel_line(y++, col, COLOR_PAIR(CP_TITLE) | A_BOLD, "TRAINING STATS");
+    snprintf(b, sizeof b, "Games:     %ld", t->games);
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "Speed:     %.1f games/sec", gps_value);
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "White wins: %ld (%.0f%%)", t->wins_w, wr);
+    panel_line(y++, col, COLOR_PAIR(CP_W) | A_BOLD, b);
+    snprintf(b, sizeof b, "Black wins: %ld (%.0f%%)", t->wins_b, br);
+    panel_line(y++, col, COLOR_PAIR(CP_B) | A_BOLD, b);
+    snprintf(b, sizeof b, "Draws:      %ld (%.0f%%)", t->draws, dr);
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "epsilon=%.3f   lr=%.4g", t->eps, t->lr);
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "Net %d->%d->%d (%ld params each)", NIN, NH, NOUT, net_param_count());
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "Weights: %s", weights_path);
+    panel_line(y++, col, txt, b);
+    snprintf(b, sizeof b, "Autosave every %ld (saved@%ld, n=%ld)",
              save_every, t->saved_games, autosave_count);
-    if (result && result[0]) {
-        attrset(COLOR_PAIR(CP_HL) | A_BOLD);
-        mvprintw(top + 3, 2, "%s", result);
-    }
-    attrset(COLOR_PAIR(CP_BAR));
-    mvprintw(top + 5, 2, "+/- speed   space pause   t turbo   s save   r reset nets   q quit");
-    if (ui->msg[0] && now_sec() < ui->msg_until) {
-        attrset(COLOR_PAIR(CP_MSG) | A_BOLD);
-        mvprintw(top + 6, 2, "%s", ui->msg);
-    }
-    snprintf(line, sizeof line, "Turn: %s", " ");
-    (void)line;
+    panel_line(y++, col, txt, b);
+    if (ui->speed >= 9 && SPEED_DELAY[ui->speed] == 0)
+        snprintf(b, sizeof b, "Display: FULL SPEED%s%s", ui->paused ? "  [PAUSED]" : "",
+                 ui->turbo ? "  [TURBO]" : "");
+    else
+        snprintf(b, sizeof b, "Display: speed %d (%d ms/move)%s%s", ui->speed,
+                 SPEED_DELAY[ui->speed], ui->paused ? "  [PAUSED]" : "",
+                 ui->turbo ? "  [TURBO]" : "");
+    panel_line(y++, col, ui->speed >= 9 ? COLOR_PAIR(CP_MSG) | A_BOLD : txt, b);
+    y++;
+    snprintf(b, sizeof b, "Ply %d/%d   to move: %s   last: %s",
+             ply, t->hist_len, pos->side == 0 ? "White" : "Black",
+             (lastmv && lastmv[0]) ? lastmv : "-");
+    panel_line(y++, col, txt, b);
+    panel_line(y++, col, hi, (result && result[0]) ? result : " ");
+    y++;
+    panel_line(y++, col, txt, "Legend:");
+    panel_line(y++, col, COLOR_PAIR(CP_W) | A_BOLD, "  White: P N B R Q K");
+    panel_line(y++, col, COLOR_PAIR(CP_B) | A_BOLD, "  Black: p n b r q k");
+    panel_line(y++, col, hi, "  Highlighted = last move from/to");
+    y++;
+    panel_line(y++, col, COLOR_PAIR(CP_BAR), "Keys: +/- speed   Space pause");
+    panel_line(y++, col, COLOR_PAIR(CP_BAR), "      t turbo   s save");
+    panel_line(y++, col, COLOR_PAIR(CP_BAR), "      r reset nets   q quit");
+    if (ui->msg[0] && now_sec() < ui->msg_until)
+        panel_line(y + 1, col, COLOR_PAIR(CP_MSG) | A_BOLD, ui->msg);
 }
 
 static void ui_save(Trainer *t, UI *ui) {
@@ -1338,28 +1398,39 @@ static void ui_autosave(Trainer *t, UI *ui) {
 static int handle_key(int ch, Trainer *t, UI *ui, int *bench_reset) {
     switch (ch) {
     case 'q': case 'Q': return 1;
-    case '+': case '=': case KEY_UP: case KEY_RIGHT: if (ui->speed < 9) ui->speed++; break;
-    case '-': case '_': case KEY_DOWN: case KEY_LEFT: if (ui->speed > 0) ui->speed--; break;
-    case ' ': ui->paused = !ui->paused; break;
-    case 't': case 'T': ui->turbo = !ui->turbo; break;
+    case '+': case '=': case KEY_UP: case KEY_RIGHT:
+        /* '+' = faster (less delay); speed 9 = full speed */
+        if (ui->speed < 9) ui->speed++;
+        *bench_reset = 2;
+        break;
+    case '-': case '_': case KEY_DOWN: case KEY_LEFT:
+        if (ui->speed > 0) ui->speed--;
+        *bench_reset = 2;
+        break;
+    case ' ': ui->paused = !ui->paused; *bench_reset = 2; break;
+    case 't': case 'T': ui->turbo = !ui->turbo; *bench_reset = 2; break;
     case 'r': case 'R': trainer_reset(t); *bench_reset = 1; ui_set_msg(ui, "Nets reset to random weights", 3.0); break;
-    case 's': case 'S': ui_save(t, ui); autosave_mark = t->games; break;
+    case 's': case 'S': ui_save(t, ui); autosave_mark = t->games; *bench_reset = 2; break;
     default: break;
     }
     return 0;
 }
 
+/* Wait up to ms for a key, handling keys as they arrive. Returns 1 on quit.
+ * ms == 0: poll once without blocking. */
 static int wait_keys(int ms, Trainer *t, UI *ui, int *bench_reset) {
     double end = now_sec() + ms / 1000.0;
     for (;;) {
         int ch;
         double left = (end - now_sec()) * 1000.0;
-        timeout(left > 0 ? (int)left : 0);
+        if (ms == 0) timeout(0);
+        else timeout(left > 0 ? (int)left + 1 : 0);
         ch = getch();
-        if (ch == ERR) { if (left <= 0 || ms == 0) return 0; continue; }
-        if (ch == KEY_RESIZE) return 0;
+        if (ch == ERR) { if (ms == 0 || left <= 0) return 0; continue; }
         if (handle_key(ch, t, ui, bench_reset)) return 1;
-        return 0;
+        if (ch == KEY_RESIZE) return 0;
+        if (ms == 0) return 0;
+        /* a key was handled: keep waiting out the remaining delay */
     }
 }
 
@@ -1372,17 +1443,56 @@ static void replay_to(Pos *out, const Trainer *t, int upto) {
     for (i = 0; i < upto; i++) make_move(out, &t->hist[i], &u);
 }
 
+static void gps_update(const Trainer *t, int reset) {
+    double now = now_sec();
+    if (reset || gps_t0 == 0.0 || t->games < gps_g0) {
+        gps_t0 = now; gps_g0 = t->games;
+        if (reset == 1) gps_value = 0.0;
+        return;
+    }
+    if (now - gps_t0 >= 1.0) {
+        gps_value = (double)(t->games - gps_g0) / (now - gps_t0);
+        gps_t0 = now; gps_g0 = t->games;
+    }
+}
+
+/* Draw the whole screen. force=1 always redraws; otherwise redraws are
+ * throttled to REDRAW_INTERVAL so terminal I/O does not bottleneck training. */
+static void draw_screen(const Trainer *t, const UI *ui, const Pos *pos, int k,
+                        int hi_from, int hi_to, const char *result, int force) {
+    double now = now_sec();
+    int left, top = 2, side, panel_col, panel_top;
+    if (!force && now - last_draw_time < REDRAW_INTERVAL) return;
+    last_draw_time = now;
+
+    erase();
+    put_center(0, "GLOBAL THERMONUCLEAR WAR  ::  CHESS SELF-PLAY TRAINING",
+               COLOR_PAIR(CP_TITLE) | A_BOLD);
+    side = COLS >= 2 + BOARD_W + 3 + PANEL_W;
+    if (side) left = 1;
+    else { left = (COLS - BOARD_W) / 2; if (left < 0) left = 0; }
+    draw_board_pos(pos, top, left, hi_from, hi_to);
+    if (side) { panel_col = left + BOARD_W + 3; panel_top = top; }
+    else { panel_col = 1; panel_top = top + BOARD_H + 1; }
+    {
+        char lm[16] = "";
+        if (k > 0) move_to_text(&t->hist[k - 1], lm, sizeof lm);
+        draw_panel(t, ui, result, pos, k, lm, panel_top, panel_col);
+    }
+    refresh();
+}
+
 static int run_curses(Trainer *t) {
     UI ui;
     memset(&ui, 0, sizeof ui);
-    ui.speed = 3;
-    ui.use_unicode = detect_unicode();
+    ui.speed = 9;   /* default: full speed */
 
     initscr();
     cbreak();
     noecho();
     keypad(stdscr, TRUE);
     curs_set(0);
+    timeout(0);
     if (has_colors()) {
         start_color();
         init_pair(CP_TEXT, COLOR_WHITE, COLOR_BLACK);
@@ -1393,6 +1503,7 @@ static int run_curses(Trainer *t) {
         init_pair(CP_DIM, COLOR_WHITE, COLOR_BLACK);
         init_pair(CP_TITLE, COLOR_WHITE, COLOR_BLACK);
         init_pair(CP_MSG, COLOR_GREEN, COLOR_BLACK);
+        init_pair(CP_GRID, COLOR_WHITE, COLOR_BLACK);
     }
 
     for (;;) {
@@ -1400,6 +1511,7 @@ static int run_curses(Trainer *t) {
         char result[128] = "";
         Pos pos;
         int hi_from = -1, hi_to = -1;
+        int delay;
 
         if (ui.turbo && !ui.paused) {
             int i;
@@ -1408,57 +1520,68 @@ static int run_curses(Trainer *t) {
 
         play_self(t, 1);
         ui_autosave(t, &ui);
+        gps_update(t, 0);
 
         if (t->last_result == OUT_WHITE_WIN) snprintf(result, sizeof result, ">>>  WHITE WINS  <<<");
         else if (t->last_result == OUT_BLACK_WIN) snprintf(result, sizeof result, ">>>  BLACK WINS  <<<");
         else snprintf(result, sizeof result, ">>>  DRAW  <<<");
 
-        for (k = 0; k <= t->hist_len; k++) {
-            int fast = ui.speed >= 7;
-            int left, top, stats_top;
-            replay_to(&pos, t, k);
-            if (k > 0) {
-                hi_from = t->hist[k - 1].from;
-                hi_to = t->hist[k - 1].to;
-            } else { hi_from = hi_to = -1; }
+        delay = SPEED_DELAY[ui.speed];
 
-            erase();
-            put_center(0, "GLOBAL THERMONUCLEAR WAR  ::  CHESS SELF-PLAY TRAINING",
-                       COLOR_PAIR(CP_TITLE) | A_BOLD);
-            left = (COLS - 30) / 2; if (left < 2) left = 2;
-            top = 2;
-            draw_board_pos(&pos, top, left, hi_from, hi_to, ui.use_unicode);
-            stats_top = top + 11;
-            draw_stats(t, &ui, (k == t->hist_len) ? result : "", stats_top);
-            attrset(COLOR_PAIR(CP_TEXT));
-            mvprintw(stats_top + 4, 2, "Ply %d/%d   side to move: %s",
-                     k, t->hist_len, pos.side == 0 ? "White" : "Black");
-            refresh();
-
-            if (!fast || k == t->hist_len) {
-                if (wait_keys(SPEED_DELAY[ui.speed], t, &ui, &reset)) { quit = 1; break; }
-            } else {
-                int ch = getch();
-                if (ch != ERR && handle_key(ch, t, &ui, &reset)) { quit = 1; break; }
+        if (delay == 0) {
+            /* Full speed: keep training; show the latest finished game,
+             * redrawing at most ~25 times per second. */
+            replay_to(&pos, t, t->hist_len);
+            if (t->hist_len > 0) {
+                hi_from = t->hist[t->hist_len - 1].from;
+                hi_to = t->hist[t->hist_len - 1].to;
             }
-            while (ui.paused && !quit && !reset) {
-                int ch;
-                timeout(100);
-                ch = getch();
-                if (ch != ERR && handle_key(ch, t, &ui, &reset)) quit = 1;
-                erase();
-                put_center(0, "GLOBAL THERMONUCLEAR WAR  ::  CHESS SELF-PLAY TRAINING",
-                           COLOR_PAIR(CP_TITLE) | A_BOLD);
-                draw_board_pos(&pos, top, left, hi_from, hi_to, ui.use_unicode);
-                draw_stats(t, &ui, "", stats_top);
-                refresh();
+            draw_screen(t, &ui, &pos, t->hist_len, hi_from, hi_to, result, 0);
+            if (wait_keys(0, t, &ui, &reset)) quit = 1;
+        } else {
+            /* Slowed down: animate the replay move by move. */
+            for (k = 0; k <= t->hist_len && !quit; k++) {
+                replay_to(&pos, t, k);
+                if (k > 0) {
+                    hi_from = t->hist[k - 1].from;
+                    hi_to = t->hist[k - 1].to;
+                } else { hi_from = hi_to = -1; }
+                draw_screen(t, &ui, &pos, k, hi_from, hi_to,
+                            (k == t->hist_len) ? result : "", 1);
+                if (wait_keys(delay, t, &ui, &reset)) { quit = 1; break; }
+                while (ui.paused && !quit && reset != 1) {
+                    int ch;
+                    timeout(100);
+                    ch = getch();
+                    if (ch != ERR && handle_key(ch, t, &ui, &reset)) quit = 1;
+                    if (reset == 1) break;
+                    draw_screen(t, &ui, &pos, k, hi_from, hi_to, "", 0);
+                    if (!ui.paused) break;
+                    if (SPEED_DELAY[ui.speed] == 0) break;
+                }
+                if (reset == 1) break;
+                if (SPEED_DELAY[ui.speed] == 0) break;   /* user sped up to full */
             }
-            if (reset || quit) break;
         }
-        if (quit) break;
-        if (reset) continue;
 
-        if (ui.speed >= 7 && !ui.turbo) {
+        while (ui.paused && !quit && reset != 1) {
+            int ch;
+            timeout(100);
+            ch = getch();
+            if (ch != ERR && handle_key(ch, t, &ui, &reset)) quit = 1;
+            if (reset == 1 || !ui.paused) break;
+            replay_to(&pos, t, t->hist_len);
+            if (t->hist_len > 0) {
+                hi_from = t->hist[t->hist_len - 1].from;
+                hi_to = t->hist[t->hist_len - 1].to;
+            }
+            draw_screen(t, &ui, &pos, t->hist_len, hi_from, hi_to, result, 0);
+        }
+        if (reset == 2) reset = 0;
+        if (reset == 1) { gps_update(t, 1); continue; }
+        if (quit) break;
+
+        if (ui.speed >= 7 && !ui.turbo && delay != 0) {
             int i, extra = SPEED_GPF[ui.speed] - 1;
             for (i = 0; i < extra; i++) { play_self(t, 1); ui_autosave(t, &ui); }
         }
