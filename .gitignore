@@ -13,3 +13,9 @@ identity.json
 Chess/chess_duel_kit/c/test_chess_duel
 Chess/chess_duel_kit/c/example_random_bot
 Chess/chess_duel_kit/c/example_weights_bot
+
+# Private training code & trained weights (keep local, do not publish)
+TTT/ttt_wargames.c
+TTT/ttt_weights.json
+Chess/chess_wargames.c
+Chess/chess_weights.json
