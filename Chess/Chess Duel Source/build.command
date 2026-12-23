@@ -26,16 +26,23 @@ ar rcs "$OBJ_DIR/libchessduel_app.a" \
     "$OBJ_DIR/qrcodegen.o" \
     "$OBJ_DIR/ChessDuelShim.o"
 
-if [[ ! -f "ChessDuel.icns" ]]; then
-    echo "Generating ChessDuel.icns..."
-    swift make_icon.swift "$OBJ_DIR"
-    iconutil -c icns "$OBJ_DIR/ChessDuel.iconset" -o "ChessDuel.icns"
+if [[ -f "AppIcon.png" ]]; then
+    echo "Generating AppIcon.icns from AppIcon.png..."
+    ICONSET="$OBJ_DIR/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for sz in 16 32 128 256 512; do
+        sips -z $sz $sz AppIcon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+        dbl=$((sz * 2))
+        sips -z $dbl $dbl AppIcon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "AppIcon.icns"
 fi
 
 echo "Building Chess Duel.app..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/"
-cp ChessDuel.icns "$APP/Contents/Resources/"
+rm -f "$APP/Contents/Resources/ChessDuel.icns"
+cp AppIcon.icns "$APP/Contents/Resources/"
 
 swiftc -target arm64-apple-macos13.0 \
     -O \

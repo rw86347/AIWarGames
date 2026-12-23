@@ -21,3 +21,6 @@ Chess/chess_wargames.c
 Chess/chess_weights.json
 Chess Duel.app/
 ChessDuelTests
+
+Chess/training_log*.csv
+Chess/chess_weights*.json

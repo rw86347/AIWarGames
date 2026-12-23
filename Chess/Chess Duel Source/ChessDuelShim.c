@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define NET_IN 773
 #define NET_H  64
@@ -151,7 +152,7 @@ int cd_weights_games_trained(const CDWeightsModel *model) {
     return model ? model->games_trained : 0;
 }
 
-/* Exact sparse-input 773 -> 64 ReLU -> 1 evaluation matching chess_wargames.c */
+/* Sparse-input 773 -> 64 ReLU -> 1 position evaluation */
 static double eval_afterstate_sparse(const CDEvalNet *net, const ChessBoard *b) {
     int color = b->side;
     int active[40];
@@ -192,6 +193,163 @@ static double eval_afterstate_sparse(const CDEvalNet *net, const ChessBoard *b) 
     return out;
 }
 
+/* ---------------- Alpha-Beta + Quiescence Search (Neural Eval) ---------------- */
+#define CD_MATE_SCORE        1000.0
+#define CD_SEARCH_MAX_DEPTH  4
+#define CD_SEARCH_MAX_QDEPTH 6
+#define CD_SEARCH_BUDGET_SEC 0.40
+
+typedef struct {
+    const CDWeightsModel *model;
+    double deadline;
+    unsigned long nodes;
+    int aborted;
+    int allow_abort;
+} CDSearchCtx;
+
+static double cd_now_sec(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+static const int cd_piece_val[7] = { 0, 100, 320, 330, 500, 900, 20000 };
+
+/* Evaluate position from side-to-move perspective using the evaluator
+ * for the side that just moved (view.side = b->side ^ 1), negated for STM. */
+static double cd_eval_leaf_stm(const CDWeightsModel *model, const ChessBoard *b) {
+    ChessBoard view = *b;
+    view.side ^= 1;
+    const CDEvalNet *net = (view.side == CHESS_WHITE) ? &model->white : &model->black;
+    return -eval_afterstate_sparse(net, &view);
+}
+
+static int cd_is_repetition(const ChessBoard *b) {
+    if (b->history_len < 5 || b->halfmove < 4) return 0;
+    uint64_t cur = b->history_hashes[b->history_len - 1];
+    int limit = b->history_len - 1 - b->halfmove;
+    if (limit < 0) limit = 0;
+    for (int i = b->history_len - 3; i >= limit; i -= 2) {
+        if (b->history_hashes[i] == cur) return 1;
+    }
+    return 0;
+}
+
+static int cd_is_tactical(const ChessBoard *b, const ChessMove *m) {
+    return b->sq[m->to] != CHESS_EMPTY || (m->flags & CHESS_MOVE_EP) != 0 || m->promo != 0;
+}
+
+static int cd_move_score(const ChessBoard *b, const ChessMove *m) {
+    int s = 0;
+    int captured = b->sq[m->to];
+    if (captured != CHESS_EMPTY || (m->flags & CHESS_MOVE_EP)) {
+        int vic = (m->flags & CHESS_MOVE_EP) ? 1 : chess_piece_type(captured);
+        int att = chess_piece_type(b->sq[m->from]);
+        s += 10000 + 10 * cd_piece_val[vic] - cd_piece_val[att];
+    }
+    if (m->promo != 0) {
+        s += 8000 + cd_piece_val[chess_piece_type(m->promo)];
+    }
+    return s;
+}
+
+static void cd_pick_best(ChessMove *list, int *scores, int n, int idx) {
+    int best = idx;
+    for (int j = idx + 1; j < n; j++) {
+        if (scores[j] > scores[best]) best = j;
+    }
+    if (best != idx) {
+        ChessMove tm = list[idx]; list[idx] = list[best]; list[best] = tm;
+        int ts = scores[idx]; scores[idx] = scores[best]; scores[best] = ts;
+    }
+}
+
+static void cd_check_time(CDSearchCtx *ctx) {
+    ctx->nodes++;
+    if (ctx->allow_abort && (ctx->nodes & 255UL) == 0) {
+        if (cd_now_sec() >= ctx->deadline) ctx->aborted = 1;
+    }
+}
+
+static double cd_qsearch(CDSearchCtx *ctx, ChessBoard *b, double alpha, double beta, int ply, int qdepth) {
+    cd_check_time(ctx);
+    if (ctx->aborted) return 0.0;
+
+    if (b->halfmove >= 100 || cd_is_repetition(b)) return 0.0;
+
+    int in_chk = chess_in_check(b, b->side);
+    if (!in_chk) {
+        double stand = cd_eval_leaf_stm(ctx->model, b);
+        if (stand >= beta) return beta;
+        if (stand > alpha) alpha = stand;
+        if (qdepth <= 0) return alpha;
+    } else if (qdepth <= 0) {
+        return cd_eval_leaf_stm(ctx->model, b);
+    }
+
+    ChessMove legal[CHESS_MAX_MOVES];
+    int nmoves = chess_gen_legal(b, legal);
+    if (nmoves == 0) {
+        return in_chk ? (-CD_MATE_SCORE + (double)ply) : 0.0;
+    }
+
+    ChessMove tac[CHESS_MAX_MOVES];
+    int scores[CHESS_MAX_MOVES];
+    int ntac = 0;
+    for (int i = 0; i < nmoves; i++) {
+        if (in_chk || cd_is_tactical(b, &legal[i])) {
+            tac[ntac] = legal[i];
+            scores[ntac] = cd_move_score(b, &legal[i]);
+            ntac++;
+        }
+    }
+
+    ChessUndo u;
+    for (int i = 0; i < ntac; i++) {
+        cd_pick_best(tac, scores, ntac, i);
+        chess_make_move(b, &tac[i], &u);
+        double sc = -cd_qsearch(ctx, b, -beta, -alpha, ply + 1, qdepth - 1);
+        chess_unmake_move(b, &tac[i], &u);
+        if (ctx->aborted) return 0.0;
+        if (sc >= beta) return beta;
+        if (sc > alpha) alpha = sc;
+    }
+    return alpha;
+}
+
+static double cd_negamax(CDSearchCtx *ctx, ChessBoard *b, int depth, double alpha, double beta, int ply) {
+    cd_check_time(ctx);
+    if (ctx->aborted) return 0.0;
+
+    if (ply > 0 && (b->halfmove >= 100 || cd_is_repetition(b))) return 0.0;
+    if (depth <= 0) return cd_qsearch(ctx, b, alpha, beta, ply, CD_SEARCH_MAX_QDEPTH);
+
+    ChessMove legal[CHESS_MAX_MOVES];
+    int nmoves = chess_gen_legal(b, legal);
+    if (nmoves == 0) {
+        return chess_in_check(b, b->side) ? (-CD_MATE_SCORE + (double)ply) : 0.0;
+    }
+
+    int scores[CHESS_MAX_MOVES];
+    for (int i = 0; i < nmoves; i++) scores[i] = cd_move_score(b, &legal[i]);
+
+    ChessUndo u;
+    for (int i = 0; i < nmoves; i++) {
+        cd_pick_best(legal, scores, nmoves, i);
+        chess_make_move(b, &legal[i], &u);
+        double sc = -cd_negamax(ctx, b, depth - 1, -beta, -alpha, ply + 1);
+        chess_unmake_move(b, &legal[i], &u);
+        if (ctx->aborted) return 0.0;
+        if (sc >= beta) return beta;
+        if (sc > alpha) alpha = sc;
+    }
+    return alpha;
+}
+
+static int cd_move_equal(const ChessMove *a, const ChessMove *b) {
+    return a->from == b->from && a->to == b->to && a->promo == b->promo;
+}
+
 int cd_weights_choose_move(const CDWeightsModel *model, const ChessBoard *board, char out_uci[6]) {
     if (!board || !out_uci) return -1;
 
@@ -199,6 +357,10 @@ int cd_weights_choose_move(const CDWeightsModel *model, const ChessBoard *board,
     ChessMove legal[CHESS_MAX_MOVES];
     int n = chess_gen_legal(&copy, legal);
     if (n <= 0) return -1;
+    if (n == 1) {
+        chess_move_to_uci(&legal[0], out_uci);
+        return 0;
+    }
 
     if (!model) {
         /* Fallback if no weights loaded: random legal move */
@@ -207,32 +369,57 @@ int cd_weights_choose_move(const CDWeightsModel *model, const ChessBoard *board,
         return 0;
     }
 
-    const CDEvalNet *net = (copy.side == CHESS_WHITE) ? &model->white : &model->black;
-    int best_i = 0;
-    double best_v = -1e300;
+    CDSearchCtx ctx;
+    ctx.model = model;
+    ctx.deadline = cd_now_sec() + CD_SEARCH_BUDGET_SEC;
+    ctx.nodes = 0;
+    ctx.aborted = 0;
+    ctx.allow_abort = 0;
+
+    ChessMove best_move = legal[0];
+    int have_best = 0;
+    int scores[CHESS_MAX_MOVES];
     ChessUndo u;
 
-    for (int i = 0; i < n; i++) {
-        chess_make_move(&copy, &legal[i], &u);
-        ChessStatus st = chess_status(&copy);
-        double v;
-        if (st == CHESS_STATUS_CHECKMATE) {
-            v = 1000.0; /* immediate checkmate delivered by mover */
-        } else if (st != CHESS_STATUS_ONGOING) {
-            v = 0.0; /* stalemate / draw */
+    for (int depth = 1; depth <= CD_SEARCH_MAX_DEPTH; depth++) {
+        ctx.allow_abort = (depth >= 2);
+        ctx.aborted = 0;
+
+        for (int i = 0; i < n; i++) {
+            scores[i] = cd_move_score(&copy, &legal[i]);
+            if (have_best && cd_move_equal(&legal[i], &best_move)) {
+                scores[i] = 1000000;
+            }
+        }
+
+        double alpha = -1e9, beta = 1e9;
+        double iter_best_v = -1e300;
+        ChessMove iter_best = legal[0];
+
+        for (int i = 0; i < n; i++) {
+            cd_pick_best(legal, scores, n, i);
+            chess_make_move(&copy, &legal[i], &u);
+            double sc = -cd_negamax(&ctx, &copy, depth - 1, -beta, -alpha, 1);
+            chess_unmake_move(&copy, &legal[i], &u);
+            if (ctx.aborted) break;
+            if (sc > iter_best_v) {
+                iter_best_v = sc;
+                iter_best = legal[i];
+            }
+            if (sc > alpha) alpha = sc;
+        }
+
+        if (!ctx.aborted) {
+            best_move = iter_best;
+            have_best = 1;
+            if (fabs(iter_best_v) > CD_MATE_SCORE - 100.0) break;
         } else {
-            ChessBoard view = copy;
-            view.side ^= 1; /* mover's perspective after move */
-            v = eval_afterstate_sparse(net, &view);
+            break;
         }
-        chess_unmake_move(&copy, &legal[i], &u);
-        if (v > best_v) {
-            best_v = v;
-            best_i = i;
-        }
+        if (cd_now_sec() >= ctx.deadline) break;
     }
 
-    chess_move_to_uci(&legal[best_i], out_uci);
+    chess_move_to_uci(&best_move, out_uci);
     return 0;
 }
 

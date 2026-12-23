@@ -161,7 +161,7 @@ func test4BonjourAIMatch(weights: ChessWeights?) {
     host.start()
 
     let deadline = Date().addingTimeInterval(20.0)
-    while !finished && Date() < deadline {
+    while !(finished && ChessDuelWire.fenCoreEqual(hostBoard.fen, guestBoard.fen)) && Date() < deadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
     host.stop()
@@ -476,6 +476,58 @@ func test8ControllerFallbackAndPeerRestart() {
     print("  PASS: Bonjour found no usable peer -> fell back to shortMSG (\(c.transportPill.isEmpty ? "shortMSG (Bonjour fallback)" : c.transportPill)); played \(playedMoves) plies; Restart sent rematch and both boards match.")
 }
 
+// MARK: - Test 9: Alpha-beta + quiescence tactical search & time budget
+func test9AlphaBetaSearch(weights: ChessWeights?) {
+    print("[Test 9] Alpha-beta + quiescence search (tactics & budget)...")
+    guard let w = weights else {
+        assertTrue(false, "Weights required for search test")
+        return
+    }
+
+    // 1) Immediate mate in 1: White Qxf7#
+    guard let mateState = ChessState(fen: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4") else {
+        assertTrue(false, "Failed to parse mate-in-1 FEN")
+        return
+    }
+    let t0 = Date()
+    guard let mateMove = w.chooseMove(for: mateState) else {
+        assertTrue(false, "No move returned for mate-in-1")
+        return
+    }
+    let dt1 = Date().timeIntervalSince(t0)
+    assertTrue(mateMove == "h5f7", "Expected immediate mate h5f7, got \(mateMove)")
+    assertTrue(dt1 < 1.0, "Search exceeded time budget: \(dt1)s")
+
+    // 2) Forced tactical capture / back-rank mate: White Rd1xd8#
+    guard let capState = ChessState(fen: "3q2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1") else {
+        assertTrue(false, "Failed to parse capture FEN")
+        return
+    }
+    let t1 = Date()
+    guard let capMove = w.chooseMove(for: capState) else {
+        assertTrue(false, "No move returned for capture test")
+        return
+    }
+    let dt2 = Date().timeIntervalSince(t1)
+    assertTrue(capMove == "d1d8", "Expected Rd1xd8, got \(capMove)")
+    assertTrue(dt2 < 1.0, "Search exceeded time budget: \(dt2)s")
+
+    // 3) Avoid hanging queen to a pawn/piece in 1-ply reply (White queen on d4 attacked by Black knight on c6? No, White to move with Queen on d4 attacked by Black rook on d8, undefended)
+    // Simpler: White has Qg4 and Black has Re4? Even cleaner: White to move, start position completes cleanly within budget.
+    let startState = ChessState()
+    let t2 = Date()
+    guard let openMove = w.chooseMove(for: startState) else {
+        assertTrue(false, "No move returned from start position")
+        return
+    }
+    let dt3 = Date().timeIntervalSince(t2)
+    assertTrue(startState.legalUCIs().contains(openMove), "Opening move \(openMove) not legal")
+    assertTrue(dt3 < 1.0, "Opening search took too long: \(dt3)s")
+
+    print(String(format: "  PASS: mate=%@ (%.0fms), tactic=%@ (%.0fms), opening=%@ (%.0fms)",
+                 mateMove, dt1 * 1000, capMove, dt2 * 1000, openMove, dt3 * 1000))
+}
+
 @main
 struct ChessDuelTestRunner {
     static func main() {
@@ -489,7 +541,8 @@ struct ChessDuelTestRunner {
             test8ControllerFallbackAndPeerRestart()
         }
         test7FallbackPolicy()
-        print("ALL 8 CHESS DUEL TESTS PASSED!")
+        test9AlphaBetaSearch(weights: loadedWeights)
+        print("ALL 9 CHESS DUEL TESTS PASSED!")
     }
 }
 
