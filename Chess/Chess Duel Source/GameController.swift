@@ -9,6 +9,55 @@ enum PlayMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Which network transport is carrying the current peer match.
+enum ActiveTransport: Equatable {
+    case none
+    case bonjour
+    case shortMsg
+    case shortMsgFallback   // Bonjour was tried first and shortMSG took over
+
+    var isShortMsg: Bool { self == .shortMsg || self == .shortMsgFallback }
+
+    var pillText: String {
+        switch self {
+        case .none: return ""
+        case .bonjour: return "Bonjour"
+        case .shortMsg: return "shortMSG"
+        case .shortMsgFallback: return "shortMSG (Bonjour fallback)"
+        }
+    }
+}
+
+/// Pure decision logic for Bonjour -> shortMSG fallback (unit-tested).
+enum FallbackPolicy {
+    /// Bonjour gets this many seconds to connect and complete the challenge/accept handshake.
+    static let handshakeTimeout: TimeInterval = 5.0
+    /// When no Bonjour peer is visible, wait this long for discovery before falling back.
+    static let discoveryTimeout: TimeInterval = 3.0
+
+    /// Returns a human-readable reason to fall back, or nil to keep waiting on / using Bonjour.
+    static func fallbackReason(bonjourPeerAvailable: Bool,
+                               bonjourConnected: Bool,
+                               handshakeComplete: Bool,
+                               elapsed: TimeInterval,
+                               shortMsgAvailable: Bool) -> String? {
+        guard shortMsgAvailable else { return nil }
+        if handshakeComplete { return nil }
+        if !bonjourPeerAvailable {
+            return elapsed >= discoveryTimeout ? "No Bonjour peer found" : nil
+        }
+        if elapsed >= handshakeTimeout {
+            return bonjourConnected ? "Bonjour handshake timed out" : "Bonjour connection failed"
+        }
+        return nil
+    }
+
+    /// Immediate failure (connection error) -> fall back right away if shortMSG is usable.
+    static func shouldFallbackOnFailure(shortMsgAvailable: Bool, handshakeComplete: Bool) -> Bool {
+        shortMsgAvailable && !handshakeComplete
+    }
+}
+
 @MainActor
 final class ChessDuelController: ObservableObject {
     // Mode
@@ -31,12 +80,12 @@ final class ChessDuelController: ObservableObject {
     @Published var blackWins: Int = 0
 
     // Local mode options
-    @Published var whiteIsAI: Bool = false { didSet { scheduleAIIfNeeded() } }
+    @Published var whiteIsAI: Bool = true { didSet { scheduleAIIfNeeded() } }
     @Published var blackIsAI: Bool = true { didSet { scheduleAIIfNeeded() } }
-    @Published var autoRematch: Bool = false
+    @Published var autoRematch: Bool = true
 
     // Network player options
-    @Published var myPlayerIsAI: Bool = false { didSet { scheduleAIIfNeeded() } }
+    @Published var myPlayerIsAI: Bool = true { didSet { scheduleAIIfNeeded() } }
     @Published var networkInMatch: Bool = false
     @Published var myNetworkColor: ChessSide = .white
     @Published var currentGameId: String = ""
@@ -48,6 +97,18 @@ final class ChessDuelController: ObservableObject {
     @Published var bonjourStatus: String = "Searching local network…"
     private var bonjourTransport: BonjourChessTransport?
     private var bonjourPeerName: String = ""
+    private var bonjourHandshakeDone: Bool = false
+    private var fallbackGeneration: UInt64 = 0
+    private var fallbackStartedAt: Date? = nil
+    private var fallbackColor: ChessSide = .white
+    private var pendingFallbackPeer: BonjourPeer? = nil
+
+    /// Active transport for the current peer match (drives routing + status pill).
+    @Published var activeTransport: ActiveTransport = .none
+    @Published var transportPill: String = ""
+    /// Auto-fallback from Bonjour to shortMSG (toggle in the Bonjour panel).
+    @Published var autoFallbackToShortMsg: Bool = true
+    @Published var gamesPlayed: Int = 0
 
     // shortMSG state
     @Published var relayURL: String
@@ -149,17 +210,23 @@ final class ChessDuelController: ObservableObject {
         selectedSquare = nil
         legalTargets = []
 
+        cancelFallbackWatch()
+        bonjourHandshakeDone = false
+
         if old == .bonjour {
             bonjourTransport?.stop()
             bonjourTransport = nil
             bonjourConnected = false
             bonjourPeers = []
             networkInMatch = false
+            if new != .shortMsg { shortMsgTransport.stopPolling() }
         } else if old == .shortMsg {
-            shortMsgTransport.stopPolling()
             shortMsgWaitingForChallenge = false
             networkInMatch = false
+            if new != .bonjour { shortMsgTransport.stopPolling() }
         }
+        activeTransport = .none
+        transportPill = ""
 
         switch new {
         case .local:
@@ -169,6 +236,8 @@ final class ChessDuelController: ObservableObject {
             resetBoard()
             statusText = "Choose a nearby Mac to play"
             startBonjour()
+            // Pre-open shortMSG so an automatic fallback can send a challenge right away.
+            initShortMsgIfNeeded()
         case .shortMsg:
             resetBoard()
             statusText = "Exchange QR codes, then Host or Join"
@@ -243,23 +312,32 @@ final class ChessDuelController: ObservableObject {
         pendingPromotion = nil
     }
 
+    /// Restart / New Game - works in every mode.
+    /// Local: reset board + history and let the AI open if White is AI.
+    /// Peer modes: if a game was started with a reachable opponent, send a fresh rematch
+    /// (new game_id, colors swapped) over the active transport; otherwise reset locally.
     func newGame() {
         switch mode {
         case .local:
             resetBoard()
             scheduleAIIfNeeded()
-        case .bonjour:
-            if bonjourConnected {
+        case .bonjour, .shortMsg:
+            if canSendPeerRestart {
                 sendRematch()
             } else {
+                networkInMatch = false
                 resetBoard()
+                statusText = mode == .bonjour ? "Choose a nearby Mac to play" : "Exchange QR codes, then Host or Join"
             }
-        case .shortMsg:
-            if !activeOpponentMD5.isEmpty {
-                sendRematch()
-            } else {
-                resetBoard()
-            }
+        }
+    }
+
+    private var canSendPeerRestart: Bool {
+        guard !currentGameId.isEmpty else { return false }
+        switch activeTransport {
+        case .bonjour: return bonjourConnected
+        case .shortMsg, .shortMsgFallback: return !activeOpponentMD5.isEmpty
+        case .none: return false
         }
     }
 
@@ -270,14 +348,9 @@ final class ChessDuelController: ObservableObject {
             let loser = state.sideToMove
             let result = (loser == .white) ? "0-1" : "1-0"
             finishGame(result: result, reason: "resign")
-        case .bonjour:
+        case .bonjour, .shortMsg:
             guard networkInMatch else { return }
-            bonjourTransport?.send(.resign(gameId: currentGameId))
-            let result = (myNetworkColor == .white) ? "0-1" : "1-0"
-            finishGame(result: result, reason: "resign")
-        case .shortMsg:
-            guard networkInMatch, !activeOpponentMD5.isEmpty else { return }
-            shortMsgTransport.send(.resign(gameId: currentGameId), toMD5: activeOpponentMD5)
+            sendToPeer(.resign(gameId: currentGameId))
             let result = (myNetworkColor == .white) ? "0-1" : "1-0"
             finishGame(result: result, reason: "resign")
         }
@@ -313,19 +386,15 @@ final class ChessDuelController: ObservableObject {
         let fenAfter = state.fen
         let st = state.status
 
-        if mode == .bonjour, networkInMatch {
-            bonjourTransport?.send(.move(gameId: currentGameId, ply: ply, uci: uci, fen: fenAfter))
-        } else if mode == .shortMsg, networkInMatch, !activeOpponentMD5.isEmpty {
-            shortMsgTransport.send(.move(gameId: currentGameId, ply: ply, uci: uci, fen: fenAfter), toMD5: activeOpponentMD5)
+        if mode != .local, networkInMatch {
+            sendToPeer(.move(gameId: currentGameId, ply: ply, uci: uci, fen: fenAfter))
         }
 
         if st != .ongoing {
             let res = state.resultString
             let reason = st.reasonString
-            if mode == .bonjour, networkInMatch {
-                bonjourTransport?.send(.gameover(gameId: currentGameId, result: res, reason: reason))
-            } else if mode == .shortMsg, networkInMatch, !activeOpponentMD5.isEmpty {
-                shortMsgTransport.send(.gameover(gameId: currentGameId, result: res, reason: reason), toMD5: activeOpponentMD5)
+            if mode != .local, networkInMatch {
+                sendToPeer(.gameover(gameId: currentGameId, result: res, reason: reason))
             }
             finishGame(result: res, reason: reason)
         } else {
@@ -353,15 +422,21 @@ final class ChessDuelController: ObservableObject {
         default: statusText = "Draw (1/2-1/2) — \(niceReason)"
         }
 
+        gamesPlayed += 1
+
         if autoRematch {
             let gen = gameGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                guard let self, self.gameGeneration == gen, self.gameEnded else { return }
+            statusText += " - restarting…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self, self.gameGeneration == gen, self.gameEnded, self.autoRematch else { return }
                 if self.mode == .local {
                     self.resetBoard()
                     self.scheduleAIIfNeeded()
-                } else if self.myNetworkColor == .white {
-                    self.sendRematch()
+                } else if self.canSendPeerRestart {
+                    // Exactly one side starts the next game: the side that just played White.
+                    if self.myNetworkColor == .white {
+                        self.sendRematch()
+                    }
                 }
             }
         }
@@ -420,13 +495,19 @@ final class ChessDuelController: ObservableObject {
         transport.onConnectionChanged = { [weak self] connected, msg in
             guard let self else { return }
             self.bonjourConnected = connected
-            self.bonjourStatus = msg
+            if self.activeTransport == .bonjour || self.activeTransport == .none {
+                self.bonjourStatus = msg
+            }
             if !connected {
-                self.networkInMatch = false
+                if self.fallbackStartedAt != nil, !self.bonjourHandshakeDone {
+                    self.performFallback(reason: "Bonjour connection failed")
+                } else if self.activeTransport == .bonjour {
+                    self.networkInMatch = false
+                }
             }
         }
         transport.onMessage = { [weak self] msg in
-            self?.handleNetworkMessage(msg, senderMD5: "bonjour-peer", senderName: self?.bonjourPeerName ?? "Peer")
+            self?.handleNetworkMessage(msg, senderMD5: "bonjour-peer", senderName: self?.bonjourPeerName ?? "Peer", via: .bonjour)
         }
         bonjourTransport = transport
         bonjourStatus = "Advertising as \(localName)…"
@@ -437,14 +518,123 @@ final class ChessDuelController: ObservableObject {
         guard let transport = bonjourTransport else { return }
         bonjourPeerName = peer.name
         hostPreferredColor = asColor
-        let gameId = "bj-\(Int(Date().timeIntervalSince1970))"
+        let gameId = "bj-\(Int(Date().timeIntervalSince1970))-\(Int.random(in: 100...999))"
         currentGameId = gameId
+        networkInMatch = false
+        activeTransport = .bonjour
+        transportPill = ActiveTransport.bonjour.pillText
+        bonjourHandshakeDone = false
+        beginFallbackWatch(peer: peer, asColor: asColor)
         bonjourStatus = "Connecting to \(peer.name)…"
         transport.connect(to: peer) { [weak self] in
-            guard let self else { return }
+            guard let self, self.currentGameId == gameId, !self.activeTransport.isShortMsg else { return }
             let fen = ChessState().fen
             self.bonjourStatus = "Challenge sent to \(peer.name)…"
             transport.send(.challenge(gameId: gameId, hostColor: asColor.protocolName, fen: fen, timeControl: "none"))
+        }
+    }
+
+    /// "Find Match": challenge the first visible Bonjour peer, or fall back to shortMSG if none appears.
+    func findMatch(asColor: ChessSide) {
+        if let peer = bonjourPeers.first {
+            challengeBonjourPeer(peer, asColor: asColor)
+        } else {
+            hostPreferredColor = asColor
+            activeTransport = .bonjour
+            transportPill = ActiveTransport.bonjour.pillText
+            bonjourHandshakeDone = false
+            bonjourStatus = "Looking for a Bonjour peer…"
+            beginFallbackWatch(peer: nil, asColor: asColor)
+        }
+    }
+
+    private var shortMsgFallbackAvailable: Bool {
+        autoFallbackToShortMsg && !relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selectedFriend != nil
+    }
+
+    private func beginFallbackWatch(peer: BonjourPeer?, asColor: ChessSide) {
+        fallbackGeneration &+= 1
+        let gen = fallbackGeneration
+        fallbackStartedAt = Date()
+        fallbackColor = asColor
+        pendingFallbackPeer = peer
+        scheduleFallbackCheck(gen: gen)
+    }
+
+    private func scheduleFallbackCheck(gen: UInt64) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.fallbackGeneration == gen, let started = self.fallbackStartedAt else { return }
+            let peerAvailable = self.pendingFallbackPeer != nil || !self.bonjourPeers.isEmpty
+            if let reason = FallbackPolicy.fallbackReason(
+                bonjourPeerAvailable: peerAvailable,
+                bonjourConnected: self.bonjourConnected,
+                handshakeComplete: self.bonjourHandshakeDone,
+                elapsed: Date().timeIntervalSince(started),
+                shortMsgAvailable: self.shortMsgFallbackAvailable
+            ) {
+                self.performFallback(reason: reason)
+                return
+            }
+            // A peer appeared while we were waiting for discovery: challenge it over Bonjour.
+            if self.pendingFallbackPeer == nil, let peer = self.bonjourPeers.first, !self.bonjourHandshakeDone {
+                self.cancelFallbackWatch()
+                self.challengeBonjourPeer(peer, asColor: self.fallbackColor)
+                return
+            }
+            if !self.bonjourHandshakeDone {
+                self.scheduleFallbackCheck(gen: gen)
+            }
+        }
+    }
+
+    private func performFallback(reason: String) {
+        guard fallbackStartedAt != nil, !bonjourHandshakeDone else { return }
+        guard FallbackPolicy.shouldFallbackOnFailure(shortMsgAvailable: shortMsgFallbackAvailable,
+                                                     handshakeComplete: bonjourHandshakeDone) else { return }
+        cancelFallbackWatch()
+        bonjourTransport?.disconnect()
+        guard let friend = selectedFriend else { return }
+
+        activeTransport = .shortMsgFallback
+        transportPill = ActiveTransport.shortMsgFallback.pillText
+        activeOpponentMD5 = friend.md5
+        hostPreferredColor = fallbackColor
+        networkInMatch = false
+        let gameId = "fb-\(Int(Date().timeIntervalSince1970))-\(Int.random(in: 100...999))"
+        currentGameId = gameId
+        let fen = ChessState().fen
+        bonjourStatus = "\(reason) -> shortMSG fallback to \(friend.name)"
+        shortMsgStatus = "Fallback: challenging \(friend.name) over shortMSG…"
+        statusText = "\(reason) - using shortMSG fallback…"
+        if !shortMsgReady { initShortMsgIfNeeded() }
+        shortMsgTransport.startPolling(waitSec: 0.5)
+        shortMsgTransport.send(.challenge(gameId: gameId, hostColor: fallbackColor.protocolName, fen: fen, timeControl: "none"),
+                               toMD5: friend.md5) { [weak self] err in
+            guard let self else { return }
+            if let err {
+                self.shortMsgError = err.localizedDescription
+                self.shortMsgStatus = "shortMSG fallback challenge failed"
+            }
+        }
+    }
+
+    private func cancelFallbackWatch() {
+        fallbackGeneration &+= 1
+        fallbackStartedAt = nil
+        pendingFallbackPeer = nil
+    }
+
+    // MARK: - Transport routing
+
+    private func sendToPeer(_ msg: ChessDuelWire.Message) {
+        switch activeTransport {
+        case .bonjour:
+            bonjourTransport?.send(msg)
+        case .shortMsg, .shortMsgFallback:
+            if !activeOpponentMD5.isEmpty { shortMsgTransport.send(msg, toMD5: activeOpponentMD5) }
+        case .none:
+            if mode == .bonjour { bonjourTransport?.send(msg) }
+            else if mode == .shortMsg, !activeOpponentMD5.isEmpty { shortMsgTransport.send(msg, toMD5: activeOpponentMD5) }
         }
     }
 
@@ -452,7 +642,7 @@ final class ChessDuelController: ObservableObject {
 
     private func setupShortMsgCallbacks() {
         shortMsgTransport.onMessage = { [weak self] senderMD5, senderName, msg in
-            self?.handleNetworkMessage(msg, senderMD5: senderMD5, senderName: senderName)
+            self?.handleNetworkMessage(msg, senderMD5: senderMD5, senderName: senderName, via: .shortMsg)
         }
         shortMsgTransport.onError = { [weak self] err in
             self?.shortMsgError = err
@@ -524,7 +714,10 @@ final class ChessDuelController: ObservableObject {
         shortMsgWaitingForChallenge = false
         hostPreferredColor = asColor
         activeOpponentMD5 = friend.md5
-        let gameId = "sm-\(Int(Date().timeIntervalSince1970))"
+        activeTransport = .shortMsg
+        transportPill = ActiveTransport.shortMsg.pillText
+        networkInMatch = false
+        let gameId = "sm-\(Int(Date().timeIntervalSince1970))-\(Int.random(in: 100...999))"
         currentGameId = gameId
         let fen = ChessState().fen
         shortMsgStatus = "Sending challenge to \(friend.name)…"
@@ -543,56 +736,71 @@ final class ChessDuelController: ObservableObject {
         if !shortMsgReady { initShortMsgIfNeeded() }
         shortMsgError = nil
         shortMsgWaitingForChallenge = true
+        activeTransport = .shortMsg
+        transportPill = ActiveTransport.shortMsg.pillText
         shortMsgStatus = "Listening for opponent's challenge…"
         statusText = "Waiting for challenge on shortMSG…"
         shortMsgTransport.startPolling(waitSec: 0.5)
     }
 
     private func sendRematch() {
-        let newId = "rm-\(Int(Date().timeIntervalSince1970))"
+        let newId = "rm-\(Int(Date().timeIntervalSince1970))-\(Int.random(in: 100...999))"
         let oldId = currentGameId
         let nextColor = myNetworkColor.opposite
-        if mode == .bonjour {
-            bonjourTransport?.send(.rematch(gameId: oldId, newGameId: newId, swapColors: true))
-        } else if mode == .shortMsg, !activeOpponentMD5.isEmpty {
-            shortMsgTransport.send(.rematch(gameId: oldId, newGameId: newId, swapColors: true), toMD5: activeOpponentMD5)
-        }
+        sendToPeer(.rematch(gameId: oldId, newGameId: newId, swapColors: true))
         startNetworkGame(gameId: newId, myColor: nextColor, fen: nil)
     }
 
     // MARK: - Shared chessduel/1 Protocol Handler
 
-    private func handleNetworkMessage(_ msg: ChessDuelWire.Message, senderMD5: String, senderName: String) {
+    private func handleNetworkMessage(_ msg: ChessDuelWire.Message, senderMD5: String, senderName: String,
+                                      via: ActiveTransport) {
+        let viaShortMsg = via.isShortMsg
+        // While Bonjour mode is waiting on a Bonjour handshake, ignore stale shortMSG frames
+        // from earlier games; a fresh shortMSG challenge is still accepted below.
+        if mode == .bonjour, viaShortMsg, activeTransport == .bonjour, !bonjourHandshakeDone {
+            if case .challenge = msg {} else if case .accept = msg {} else { return }
+        }
         switch msg {
         case let .challenge(gameId, hostColor, fen, _):
-            if mode == .shortMsg {
+            cancelFallbackWatch()
+            bonjourHandshakeDone = true
+            if viaShortMsg {
+                activeTransport = (mode == .bonjour) ? .shortMsgFallback : .shortMsg
                 activeOpponentMD5 = senderMD5
                 shortMsgWaitingForChallenge = false
-                if selectedFriend == nil {
-                    selectedFriend = ShortMsgContact(md5: senderMD5, name: senderName)
+                if selectedFriend == nil || selectedFriend?.md5 == senderMD5 {
+                    selectedFriend = contacts.first(where: { $0.md5 == senderMD5 }) ?? ShortMsgContact(md5: senderMD5, name: senderName)
                 }
+            } else {
+                activeTransport = .bonjour
             }
+            transportPill = activeTransport.pillText
             let hostSide: ChessSide = (hostColor.lowercased() == "black") ? .black : .white
             let mySide = hostSide.opposite
-            let myId = mode == .shortMsg ? myMD5 : "guest"
+            let myId = viaShortMsg ? myMD5 : "guest"
             let whiteId = (mySide == .white) ? myId : senderMD5
             let blackId = (mySide == .black) ? myId : senderMD5
             let acceptMsg = ChessDuelWire.Message.accept(gameId: gameId, white: whiteId, black: blackId)
-            if mode == .bonjour {
+            if !viaShortMsg {
                 bonjourTransport?.send(acceptMsg)
                 bonjourStatus = "Accepted match (you are \(mySide.label))"
-            } else if mode == .shortMsg {
+            } else {
                 shortMsgTransport.send(acceptMsg, toMD5: senderMD5)
-                shortMsgStatus = "In match vs \(senderName) (\(mySide.label))"
+                shortMsgStatus = "In match vs \(senderName) (\(mySide.label)) via \(activeTransport.pillText)"
+                if mode == .bonjour { bonjourStatus = "Playing \(senderName) via shortMSG fallback" }
             }
             startNetworkGame(gameId: gameId, myColor: mySide, fen: fen.isEmpty ? nil : fen)
 
         case let .accept(gameId, white, black):
             guard gameId == currentGameId else { return }
+            cancelFallbackWatch()
+            bonjourHandshakeDone = true
             let mySide: ChessSide
-            if mode == .shortMsg {
+            if viaShortMsg {
                 mySide = (white == myMD5) ? .white : (black == myMD5 ? .black : hostPreferredColor)
                 shortMsgStatus = "Match started (you are \(mySide.label))"
+                if mode == .bonjour { bonjourStatus = "Match started via shortMSG fallback (you are \(mySide.label))" }
             } else {
                 mySide = hostPreferredColor
                 bonjourStatus = "Match started (you are \(mySide.label))"
@@ -644,12 +852,7 @@ final class ChessDuelController: ObservableObject {
     }
 
     private func sendGameOver(result: String, reason: String) {
-        let msg = ChessDuelWire.Message.gameover(gameId: currentGameId, result: result, reason: reason)
-        if mode == .bonjour {
-            bonjourTransport?.send(msg)
-        } else if mode == .shortMsg, !activeOpponentMD5.isEmpty {
-            shortMsgTransport.send(msg, toMD5: activeOpponentMD5)
-        }
+        sendToPeer(.gameover(gameId: currentGameId, result: result, reason: reason))
     }
 
     private func startNetworkGame(gameId: String, myColor: ChessSide, fen: String?) {

@@ -75,6 +75,16 @@ struct ContentView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
 
+            if !controller.transportPill.isEmpty, controller.mode != .local {
+                Text(controller.transportPill)
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(controller.activeTransport == .bonjour ? Color.blue.opacity(0.18) : Color.purple.opacity(0.18)))
+                    .foregroundColor(controller.activeTransport == .bonjour ? Color.blue : Color.purple)
+                    .lineLimit(1)
+            }
+
             Spacer()
 
             Text("Move \(controller.state.fullmove)")
@@ -90,11 +100,14 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
 
-            Button(controller.mode == .local ? "New" : "Rematch") {
+            Button {
                 controller.newGame()
+            } label: {
+                Label("Restart", systemImage: "arrow.counterclockwise")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderedProminent)
             .controlSize(.small)
+            .help("Restart / New Game (works in every mode)")
 
             Button("Resign") {
                 controller.resignGame()
@@ -127,7 +140,7 @@ struct ContentView: View {
                     .toggleStyle(.checkbox)
                     .font(.system(size: 12))
 
-                Text("Human vs Human, Human vs AI, or AI vs AI using the shared FIDE rules engine.")
+                Text("Defaults to AI vs AI with auto-restart. Human vs Human, Human vs AI, or AI vs AI using the shared FIDE rules engine.")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             }
@@ -146,6 +159,18 @@ struct ContentView: View {
                 }
 
                 networkPlayerRow
+
+                HStack(spacing: 8) {
+                    Button("Find Match (W)") { controller.findMatch(asColor: .white) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("Find Match (B)") { controller.findMatch(asColor: .black) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Toggle("Fallback to shortMSG", isOn: $controller.autoFallbackToShortMsg)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 11))
+                }
 
                 Text(controller.bonjourStatus)
                     .font(.system(size: 11))
@@ -188,7 +213,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .frame(height: 92)
+                .frame(height: 70)
             }
 
         case .shortMsg:

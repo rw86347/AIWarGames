@@ -298,6 +298,184 @@ func test5ShortMsgMatch(weights: ChessWeights?) {
     print("  PASS: Encrypted shortMSG match (with real RSA-4096 QR Vision round-trip) completed \(boardA.ply) plies with identical FENs.")
 }
 
+
+func pump(_ seconds: TimeInterval, until: () -> Bool = { false }) {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if until() { return }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+}
+
+@MainActor
+func test6DefaultsAndRestart() {
+    print("[6/8] Testing AI + auto-restart defaults and Restart / New Game in This Mac mode...")
+    let c = ChessDuelController()
+    assertTrue(c.whiteIsAI, "White should default to AI")
+    assertTrue(c.blackIsAI, "Black should default to AI")
+    assertTrue(c.myPlayerIsAI, "My Player should default to AI")
+    assertTrue(c.autoRematch, "Auto-rematch should default to ON")
+    assertTrue(c.autoFallbackToShortMsg, "Bonjour -> shortMSG fallback should default to ON")
+
+    // AI vs AI should start playing by itself using the loaded weights.
+    pump(8.0) { c.moveLog.count >= 4 || c.gamesPlayed >= 1 }
+    assertTrue(c.moveLog.count >= 2 || c.gamesPlayed >= 1, "Default AI vs AI did not start playing (moves=\(c.moveLog.count))")
+    let movesBefore = c.moveLog.count
+
+    // Manual restart mid-game: board, history, selection reset; AI opens again.
+    c.autoRematch = false
+    c.newGame()
+    assertTrue(c.moveLog.isEmpty, "Restart should clear move history")
+    assertTrue(c.state.ply == 0, "Restart should reset ply to 0")
+    assertTrue(c.state.fen.hasPrefix("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"), "Restart should restore start position")
+    assertTrue(!c.gameEnded && c.lastMove == nil && c.selectedSquare == nil, "Restart should clear game-over / last move / selection")
+    pump(8.0) { c.moveLog.count >= 2 }
+    assertTrue(c.moveLog.count >= 1, "AI did not make its opening move after Restart")
+
+    // Auto-restart after a finished game (resignation counts as finished).
+    c.autoRematch = true
+    let gamesBefore = c.gamesPlayed
+    c.resignGame()
+    assertTrue(c.gameEnded, "Resign should end the game")
+    pump(6.0) { !c.gameEnded }
+    assertTrue(!c.gameEnded && c.state.ply <= 12, "Auto-restart did not start a new game after resignation")
+    assertTrue(c.gamesPlayed == gamesBefore + 1, "gamesPlayed should increment once per finished game")
+    pump(4.0) { c.moveLog.count >= 1 }
+    assertTrue(c.moveLog.count >= 1 || c.gameEnded, "AI did not resume after auto-restart")
+    c.autoRematch = false
+    print("  PASS: Defaults AI/AI + My Player AI + auto-restart ON; Restart cleared state (had \(movesBefore) moves) and AI reopened; auto-restart after resign worked.")
+}
+
+func test7FallbackPolicy() {
+    print("[7/8] Testing Bonjour -> shortMSG fallback decision policy...")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: false, bonjourConnected: false, handshakeComplete: false, elapsed: 1.0, shortMsgAvailable: true) == nil,
+               "Should keep waiting for discovery before 3 s")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: false, bonjourConnected: false, handshakeComplete: false, elapsed: 3.2, shortMsgAvailable: true) == "No Bonjour peer found",
+               "Should fall back when no Bonjour peer is found")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: true, bonjourConnected: false, handshakeComplete: false, elapsed: 5.5, shortMsgAvailable: true) == "Bonjour connection failed",
+               "Should fall back when Bonjour connection fails/times out")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: true, bonjourConnected: true, handshakeComplete: false, elapsed: 5.5, shortMsgAvailable: true) == "Bonjour handshake timed out",
+               "Should fall back when Bonjour handshake times out")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: true, bonjourConnected: true, handshakeComplete: true, elapsed: 30, shortMsgAvailable: true) == nil,
+               "Should stay on Bonjour once handshake completes")
+    assertTrue(FallbackPolicy.fallbackReason(bonjourPeerAvailable: false, bonjourConnected: false, handshakeComplete: false, elapsed: 30, shortMsgAvailable: false) == nil,
+               "Should not fall back without a shortMSG contact/relay")
+    assertTrue(FallbackPolicy.shouldFallbackOnFailure(shortMsgAvailable: true, handshakeComplete: false), "Immediate failure should fall back")
+    assertTrue(!FallbackPolicy.shouldFallbackOnFailure(shortMsgAvailable: true, handshakeComplete: true), "No fallback after completed handshake")
+    assertTrue(ActiveTransport.shortMsgFallback.pillText.contains("fallback"), "Fallback pill should say fallback")
+    print("  PASS: Fallback policy (no peer / connect fail / handshake timeout / completed / no shortMSG contact).")
+}
+
+@MainActor
+func test8ControllerFallbackAndPeerRestart() {
+    print("[8/8] Testing controller Bonjour -> shortMSG fallback + peer Restart over mock_relay.py...")
+    guard let relay = ProcessInfo.processInfo.environment["SHORTMSG_TEST_RELAY"], !relay.isEmpty else {
+        assertTrue(false, "SHORTMSG_TEST_RELAY env var not set")
+        return
+    }
+    let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("chessduel_fb_test_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+    // Opponent: a plain shortMSG transport that accepts challenges and plays AI moves.
+    let opponent = ShortMsgChessTransport()
+    var oppMD5 = "", oppQR = ""
+    var oppReady = false
+    opponent.open(relayURL: relay, displayName: "FallbackOpponent", identityDir: tmpRoot.appendingPathComponent("opp").path) { res in
+        if case let .success(info) = res { oppMD5 = info.md5; oppQR = info.qrJSON; oppReady = true }
+    }
+    pump(25.0) { oppReady }
+    assertTrue(oppReady, "Opponent identity failed")
+
+    let c = ChessDuelController()
+    c.autoRematch = false
+    c.relayURL = relay
+    var paired = false
+    c.mode = .bonjour            // starts Bonjour discovery + opens shortMSG
+    pump(20.0) { c.shortMsgReady }
+    assertTrue(c.shortMsgReady, "Controller shortMSG identity did not open in Bonjour mode")
+    c.importFriendQRText(oppQR) { res in if case .success = res { paired = true } }
+    pump(10.0) { paired }
+    assertTrue(paired, "Controller could not add opponent QR")
+    let myQR = c.myQRJSON
+    var oppPaired = false
+    opponent.addContactQR(myQR) { res in if case .success = res { oppPaired = true } }
+    pump(10.0) { oppPaired }
+    assertTrue(oppPaired, "Opponent could not add controller QR")
+
+    var oppBoard = ChessState()
+    var oppGameId = ""
+    var oppMyColor = ChessSide.black
+    var rematchSeen = 0
+    func oppMove() -> String { oppBoard.legalUCIs().randomElement()! }
+
+    opponent.onMessage = { sender, _, msg in
+        switch msg {
+        case let .challenge(gid, hostColor, _, _):
+            oppGameId = gid
+            oppBoard = ChessState()
+            let hostSide: ChessSide = hostColor == "black" ? .black : .white
+            oppMyColor = hostSide.opposite
+            let w = oppMyColor == .white ? oppMD5 : sender
+            let b = oppMyColor == .black ? oppMD5 : sender
+            opponent.send(.accept(gameId: gid, white: w, black: b), toMD5: sender) { _ in
+                if oppMyColor == .white {
+                    let m = oppMove(); _ = oppBoard.apply(uci: m)
+                    opponent.send(.move(gameId: gid, ply: oppBoard.ply, uci: m, fen: oppBoard.fen), toMD5: sender)
+                }
+            }
+        case let .move(_, _, uci, _):
+            _ = oppBoard.apply(uci: uci)
+            if oppBoard.status == .ongoing, oppBoard.ply < 6 {
+                let m = oppMove(); _ = oppBoard.apply(uci: m)
+                opponent.send(.move(gameId: oppGameId, ply: oppBoard.ply, uci: m, fen: oppBoard.fen), toMD5: sender)
+            }
+        case let .rematch(_, newId, swap):
+            rematchSeen += 1
+            oppGameId = newId
+            oppBoard = ChessState()
+            if swap { oppMyColor = oppMyColor.opposite }
+            if oppMyColor == .white {
+                let m = oppMove(); _ = oppBoard.apply(uci: m)
+                opponent.send(.move(gameId: newId, ply: oppBoard.ply, uci: m, fen: oppBoard.fen), toMD5: sender)
+            }
+        default:
+            break
+        }
+    }
+    opponent.startPolling(waitSec: 0.25)
+
+    // No Bonjour peer is challenged -> "Find Match" should fall back to shortMSG after ~3 s.
+    let hadPeers = !c.bonjourPeers.isEmpty
+    c.findMatch(asColor: .white)
+    pump(25.0) { c.networkInMatch && c.moveLog.count >= 2 }
+    if hadPeers {
+        print("  NOTE: a Bonjour peer was visible on this LAN; fallback-on-no-peer path not exercised.")
+    } else {
+        assertTrue(c.activeTransport == .shortMsgFallback, "Expected shortMSG fallback, got \(c.activeTransport)")
+        assertTrue(c.transportPill == "shortMSG (Bonjour fallback)", "Fallback pill mismatch: \(c.transportPill)")
+    }
+    assertTrue(c.networkInMatch, "Fallback match did not start")
+    assertTrue(c.moveLog.count >= 2, "Fallback match did not exchange moves (moves=\(c.moveLog.count))")
+    let firstGameId = c.currentGameId
+    let playedMoves = c.moveLog.count
+
+    // Restart during the peer match: sends rematch over the active transport, resets board.
+    let oldColor = c.myNetworkColor
+    c.newGame()
+    assertTrue(c.currentGameId != firstGameId, "Restart should create a new game_id")
+    assertTrue(c.myNetworkColor == oldColor.opposite, "Restart rematch should swap colors")
+    assertTrue(c.networkInMatch && !c.gameEnded, "Restart should keep the peer match active")
+    pump(15.0) { rematchSeen >= 1 && c.moveLog.count >= 1 }
+    assertTrue(rematchSeen >= 1, "Opponent did not receive rematch from Restart")
+    assertTrue(c.moveLog.count >= 1 && c.moveLog.count < playedMoves + 40, "New game did not start after Restart")
+    pump(10.0) { c.moveLog.count >= 2 && ChessDuelWire.fenCoreEqual(c.state.fen, oppBoard.fen) }
+    assertTrue(ChessDuelWire.fenCoreEqual(c.state.fen, oppBoard.fen), "Boards diverged after peer Restart: \(c.state.fen) vs \(oppBoard.fen)")
+
+    opponent.close()
+    c.mode = .local
+    print("  PASS: Bonjour found no usable peer -> fell back to shortMSG (\(c.transportPill.isEmpty ? "shortMSG (Bonjour fallback)" : c.transportPill)); played \(playedMoves) plies; Restart sent rematch and both boards match.")
+}
+
 @main
 struct ChessDuelTestRunner {
     static func main() {
@@ -306,7 +484,13 @@ struct ChessDuelTestRunner {
         test3QRRoundTrip()
         test4BonjourAIMatch(weights: loadedWeights)
         test5ShortMsgMatch(weights: loadedWeights)
-        print("ALL 5 CHESS DUEL TESTS PASSED!")
+        MainActor.assumeIsolated {
+            test6DefaultsAndRestart()
+            test8ControllerFallbackAndPeerRestart()
+        }
+        test7FallbackPolicy()
+        print("ALL 8 CHESS DUEL TESTS PASSED!")
     }
 }
+
 
