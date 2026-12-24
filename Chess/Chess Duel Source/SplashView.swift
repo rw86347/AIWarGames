@@ -20,13 +20,12 @@ struct SetupSplashView: View {
         VStack(spacing: 14) {
             header
 
-            Picker("Mode", selection: $controller.mode) {
-                ForEach(PlayMode.allCases) { m in
-                    Text(m.rawValue).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            // Custom high-contrast mode switch: the native segmented picker draws
+            // unselected labels in black, which is unreadable on the dark brown background.
+            ContrastSegmentedControl(
+                options: PlayMode.allCases.map { ($0, $0.rawValue) },
+                selection: $controller.mode
+            )
             .frame(width: 420)
 
             HStack(alignment: .top, spacing: 14) {
@@ -41,6 +40,9 @@ struct SetupSplashView: View {
         }
         .padding(20)
         .frame(width: 920, height: 600)
+        // Splash sits on dark brown: use the dark appearance so native controls
+        // (bordered buttons, fields) draw light text instead of black.
+        .environment(\.colorScheme, .dark)
         .background(
             LinearGradient(colors: [Color(red: 0.20, green: 0.14, blue: 0.09),
                                     Color(red: 0.36, green: 0.25, blue: 0.15)],
@@ -557,9 +559,17 @@ struct SetupSplashView: View {
                 .foregroundColor(.white.opacity(0.85))
             Spacer()
             if controller.mode != .local {
-                Button("Open Board") { controller.beginMatchFromSetup() }
-                    .buttonStyle(.bordered)
-                    .help("Go to the board and finish connecting there")
+                Button { controller.beginMatchFromSetup() } label: {
+                    Text("Open Board")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Self.cream)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .overlay(Capsule().stroke(Self.cream.opacity(0.7), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("Go to the board and finish connecting there")
             }
             Button {
                 controller.beginMatchFromSetup()
@@ -636,5 +646,51 @@ struct GameOverPopup: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(Color(NSColor.windowBackgroundColor)))
             .shadow(radius: 20)
         }
+    }
+}
+
+// MARK: - High-contrast segmented control for dark backgrounds
+
+extension SetupSplashView {
+    static let cream = Color(red: 1.0, green: 0.96, blue: 0.86)
+}
+
+struct ContrastSegmentedControl<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+
+    private let cream = Color(red: 1.0, green: 0.96, blue: 0.86)
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(options.indices, id: \.self) { i in
+                let (value, label) = options[i]
+                let selected = value == selection
+                Button {
+                    selection = value
+                } label: {
+                    Text(label)
+                        .font(.system(size: 13, weight: selected ? .bold : .semibold))
+                        .foregroundColor(selected ? Color(red: 0.16, green: 0.10, blue: 0.05) : cream)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(selected ? cream : Color.white.opacity(0.10))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7)
+                                .stroke(selected ? Color.white.opacity(0.9) : cream.opacity(0.35), lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.black.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(cream.opacity(0.45), lineWidth: 1))
     }
 }
