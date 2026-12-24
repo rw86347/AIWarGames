@@ -27,6 +27,7 @@ final class BonjourChessTransport {
     var onPeersChanged: (([BonjourPeer]) -> Void)?
     var onConnectionChanged: ((Bool, String) -> Void)?
     var onMessage: ((ChessDuelWire.Message) -> Void)?
+    var onProtocolMismatch: ((String, String) -> Void)? // (receivedProto, gameId)
 
     init(localName: String) {
         self.localName = localName
@@ -66,7 +67,9 @@ final class BonjourChessTransport {
 
         do {
             let l = try NWListener(using: params)
-            l.service = NWListener.Service(name: localName, type: Self.serviceType)
+            var txt = NWTXTRecord()
+            txt["proto"] = ChessDuelWire.protocolVersion
+            l.service = NWListener.Service(name: localName, type: Self.serviceType, txtRecord: txt)
             l.stateUpdateHandler = { [weak self] state in
                 guard let self else { return }
                 if case .failed(let err) = state {
@@ -190,10 +193,29 @@ final class BonjourChessTransport {
                     let lineData = self.receiveBuffer.subdata(in: self.receiveBuffer.startIndex..<nl)
                     self.receiveBuffer.removeSubrange(self.receiveBuffer.startIndex...nl)
                     if let text = String(data: lineData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !text.isEmpty,
-                       let msg = ChessDuelWire.decode(text) {
-                        DispatchQueue.main.async {
-                            self.onMessage?(msg)
+                       !text.isEmpty {
+                        switch ChessDuelWire.decodeDetailed(text) {
+                        case .ok(let msg):
+                            DispatchQueue.main.async {
+                                self.onMessage?(msg)
+                            }
+                        case .protocolMismatch(let receivedProto, let gameId):
+                            let errText = "Protocol mismatch: peer uses \(receivedProto) — both sides must upgrade to \(ChessDuelWire.protocolVersion)"
+                            let errMsg = ChessDuelWire.Message.protoError(
+                                gameId: gameId,
+                                expectedProto: ChessDuelWire.protocolVersion,
+                                receivedProto: receivedProto,
+                                errorMsg: errText
+                            )
+                            if let json = ChessDuelWire.encode(errMsg),
+                               let outData = (json + "\n").data(using: .utf8) {
+                                conn.send(content: outData, completion: .contentProcessed { _ in })
+                            }
+                            DispatchQueue.main.async {
+                                self.onProtocolMismatch?(receivedProto, gameId)
+                            }
+                        case .invalid:
+                            break
                         }
                     }
                 }
@@ -230,6 +252,7 @@ final class ShortMsgChessTransport {
 
     var onMessage: ((String, String, ChessDuelWire.Message) -> Void)? // (senderMD5, senderName, msg)
     var onError: ((String) -> Void)?
+    var onProtocolMismatch: ((String, String, String, String) -> Void)? // (senderMD5, senderName, receivedProto, gameId)
 
     deinit {
         close()
@@ -410,9 +433,32 @@ final class ShortMsgChessTransport {
                 let sender = m.sender.map { String(cString: $0) } ?? ""
                 let senderName = m.sender_name.map { String(cString: $0) } ?? "Opponent"
                 let text = m.text.map { String(cString: $0) } ?? ""
-                if !text.isEmpty, let decoded = ChessDuelWire.decode(text) {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onMessage?(sender, senderName, decoded)
+                if !text.isEmpty {
+                    switch ChessDuelWire.decodeDetailed(text) {
+                    case .ok(let decoded):
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onMessage?(sender, senderName, decoded)
+                        }
+                    case .protocolMismatch(let receivedProto, let gameId):
+                        let errText = "Protocol mismatch: peer uses \(receivedProto) — both sides must upgrade to \(ChessDuelWire.protocolVersion)"
+                        let errMsg = ChessDuelWire.Message.protoError(
+                            gameId: gameId,
+                            expectedProto: ChessDuelWire.protocolVersion,
+                            receivedProto: receivedProto,
+                            errorMsg: errText
+                        )
+                        if let json = ChessDuelWire.encode(errMsg), !sender.isEmpty {
+                            sender.withCString { cTo in
+                                json.withCString { cText in
+                                    _ = shortmsg_send(&self.client, cTo, cText)
+                                }
+                            }
+                        }
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onProtocolMismatch?(sender, senderName, receivedProto, gameId)
+                        }
+                    case .invalid:
+                        break
                     }
                 }
             }

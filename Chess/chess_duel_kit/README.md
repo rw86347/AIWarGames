@@ -1,9 +1,9 @@
-# Chess Duel Kit (`chessduel/1` over `shortMessage`)
+# Chess Duel Kit (`chessduel/2` over `shortMessage`)
 
 A clean, self-contained, shareable C + Python library that bundles:
 1. **Verified FIDE Chess Rules** (`c/chess_rules.{h,c}` and `python/chess_duel/rules.py`) — perft-verified legal move generation, castling, en passant, promotion, checkmate, stalemate, 50-move rule, insufficient material, threefold repetition, FEN import/export, and UCI move parsing.
 2. **Real `shortMessage` Communication** (`c/shortmsg_client.{h,c}` + `c/shortmessage/` and `python/chess_duel/shortmsg.py`) — end-to-end encrypted (RSA-4096 + AES-256-GCM) messaging with long-polling over the `shortMessage` `/d/` relay. No server tokens or passwords are needed or stored.
-3. **`chessduel/1` Match Protocol** (`PROTOCOL.md`) — JSON-over-shortMSG handshake (`challenge` / `accept`), move exchange with automatic FEN sync verification, `resign`, `gameover`, and `rematch`. C and Python AIs play directly against each other!
+3. **`chessduel/2` Match Protocol** (`PROTOCOL.md`) — JSON-over-shortMSG handshake (`challenge` / `accept`), move exchange with automatic FEN sync verification, `resign`, `gameover`, and `rematch`. C and Python AIs play directly against each other!
 
 ---
 
@@ -18,12 +18,31 @@ Only build your own AI behind the plug-in hook (`ChessMoveCallback` in C or `cho
 
 ---
 
+---
+
+## Protocol v2 (`chessduel/2`) Rules & Clock Sync
+
+Both sides **must** upgrade to `chessduel/2`. Legacy `chessduel/1` peers are strictly rejected during handshake with a `proto_error` wire message and a GUI mismatch alert.
+
+- **2.0-Second Per-Move Turn Clock (`CHESS_DUEL_TURN_TIMEOUT_MS = 2000`):**
+  - If a player does not submit a move within **2.0 seconds**, they **lose their turn** (`chess_apply_turn_timeout`):
+    - **Not in check:** `side` flips to the opponent, `ep` is cleared (`-1`), `halfmove` and `ply` increment (`fullmove` increments if Black lost its turn), and a `timeout` message is sent with the resulting FEN so both boards stay 100% synced and both GUIs display clear lost-turn feedback.
+    - **In check:** Passing is illegal (cannot leave the king in check). `chess_apply_turn_timeout` returns `CHESS_PASS_IN_CHECK_LOSS` and the timed-out side **loses immediately** (`in_check_forfeit: true`, `reason: "timeout_in_check"`).
+- **Lightweight NTP-Style Clock Synchronization:**
+  - `challenge` carries `sent_ms` (`t0`) and `accept` replies with `t0`, `t1` (peer receive ms), and `t2` (peer reply ms). Peers may also exchange `sync` (`t0`) / `sync_ack` (`t0`, `t1`, `t2`).
+  - Upon receiving at `t3`:
+    - `rtt_ms = max(0, (t3 - t0) - (t2 - t1))`
+    - `clock_offset_ms = ((t1 - t0) + (t2 - t3)) / 2`
+  - `move` and `timeout` frames carry `sent_ms` (and `turn_deadline_ms` / `elapsed_ms`) so both GUIs keep their 2.0s countdowns aligned and immune to system-clock skew.
+
+---
+
 ## Folder Structure
 
 ```
 chess_duel_kit/
 ├── README.md                  # You are here
-├── PROTOCOL.md                # Full chessduel/1 wire protocol specification
+├── PROTOCOL.md                # Full chessduel/2 wire protocol specification
 ├── .env.example               # Environment variable template (no secrets!)
 ├── mock_relay.py              # Local HTTP shortMessage relay for offline testing
 ├── c/

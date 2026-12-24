@@ -154,11 +154,77 @@ static void test_protocol(void) {
     assert(strcmp(out.new_game_id, "match-43") == 0);
     assert(out.swap_colors == 1);
 
-    /* Non-chess messages must be ignored */
-    assert(chess_duel_decode("hello friend!", &out) != 0);
-    assert(chess_duel_decode("{\"proto\":\"other/1\",\"game_id\":\"1\",\"type\":\"move\"}", &out) != 0);
+    /* timeout (normal pass) */
+    memset(&in, 0, sizeof(in));
+    in.type = CD_MSG_TIMEOUT;
+    strcpy(in.game_id, "match-42");
+    in.ply = 2;
+    strcpy(in.timed_out_side, "black");
+    in.in_check_forfeit = 0;
+    strcpy(in.fen, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2");
+    in.sent_ms = 1798000000123LL;
+    in.elapsed_ms = 2005;
+    assert(chess_duel_encode(&in, buf, sizeof(buf)) > 0);
+    assert(chess_duel_decode(buf, &out) == CHESS_DUEL_DECODE_OK);
+    assert(out.type == CD_MSG_TIMEOUT);
+    assert(out.ply == 2);
+    assert(strcmp(out.timed_out_side, "black") == 0);
+    assert(out.in_check_forfeit == 0);
+    assert(out.sent_ms == 1798000000123LL);
+    assert(out.elapsed_ms == 2005);
 
-    printf("  chessduel/1 protocol encode/decode OK\n");
+    /* sync & sync_ack + NTP clock offset math */
+    memset(&in, 0, sizeof(in));
+    in.type = CD_MSG_SYNC;
+    strcpy(in.game_id, "match-42");
+    in.t0 = 1000000LL;
+    assert(chess_duel_encode(&in, buf, sizeof(buf)) > 0);
+    assert(chess_duel_decode(buf, &out) == CHESS_DUEL_DECODE_OK);
+    assert(out.type == CD_MSG_SYNC && out.t0 == 1000000LL);
+
+    memset(&in, 0, sizeof(in));
+    in.type = CD_MSG_SYNC_ACK;
+    strcpy(in.game_id, "match-42");
+    in.t0 = 1000LL;
+    in.t1 = 1510LL;
+    in.t2 = 1512LL;
+    assert(chess_duel_encode(&in, buf, sizeof(buf)) > 0);
+    assert(chess_duel_decode(buf, &out) == CHESS_DUEL_DECODE_OK);
+    assert(out.type == CD_MSG_SYNC_ACK && out.t0 == 1000LL && out.t1 == 1510LL && out.t2 == 1512LL);
+    int64_t rtt = -1, offset = 0;
+    chess_duel_compute_clock_sync(out.t0, out.t1, out.t2, 1022LL, &rtt, &offset);
+    assert(rtt == 20 && offset == 500);
+
+    /* Strict version check: chessduel/1 must return PROTO_MISMATCH with out.proto populated */
+    const char *v1 = "{\"proto\":\"chessduel/1\",\"game_id\":\"old-1\",\"type\":\"challenge\",\"host_color\":\"white\"}";
+    assert(chess_duel_decode(v1, &out) == CHESS_DUEL_DECODE_PROTO_MISMATCH);
+    assert(strcmp(out.proto, "chessduel/1") == 0);
+    assert(strcmp(out.game_id, "old-1") == 0);
+
+    /* Turn timeout rules: normal pass clears ep, flips side, increments halfmove/fullmove */
+    ChessBoard tb;
+    chess_board_init(&tb);
+    assert(chess_apply_uci(&tb, "e2e4") == 0);
+    assert(tb.ep == chess_sq(2, 4));
+    assert(tb.side == CHESS_BLACK);
+    assert(chess_apply_turn_timeout(&tb) == CHESS_PASS_OK);
+    assert(tb.side == CHESS_WHITE);
+    assert(tb.ep == -1);
+    assert(tb.halfmove == 1);
+    assert(tb.fullmove == 2);
+    assert(tb.ply == 2);
+
+    /* Turn timeout while in check -> CHESS_PASS_IN_CHECK_LOSS without modifying board */
+    assert(chess_board_from_fen(&tb, "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1") == 0);
+    assert(chess_in_check(&tb, CHESS_BLACK) == 1);
+    assert(chess_apply_turn_timeout(&tb) == CHESS_PASS_IN_CHECK_LOSS);
+    assert(tb.side == CHESS_BLACK);
+
+    /* Non-chess messages must be ignored */
+    assert(chess_duel_decode("hello friend!", &out) == CHESS_DUEL_DECODE_ERR);
+    assert(chess_duel_decode("{\"proto\":\"other/1\",\"game_id\":\"1\",\"type\":\"move\"}", &out) == CHESS_DUEL_DECODE_ERR);
+
+    printf("  chessduel/2 protocol, clock sync, strict version check & turn-timeout rules OK\n");
 }
 
 int main(void) {

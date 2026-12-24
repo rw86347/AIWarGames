@@ -613,6 +613,24 @@ int chess_apply_uci(ChessBoard *b, const char *uci) {
     return 0;
 }
 
+int chess_apply_turn_timeout(ChessBoard *b) {
+    if (!b) return CHESS_PASS_INVALID;
+    if (chess_in_check(b, b->side)) {
+        return CHESS_PASS_IN_CHECK_LOSS;
+    }
+    if (b->side == CHESS_BLACK) {
+        b->fullmove++;
+    }
+    b->side ^= 1;
+    b->ep = -1;
+    b->halfmove++;
+    b->ply++;
+    if (b->history_len < CHESS_MAX_HISTORY) {
+        b->history_hashes[b->history_len++] = chess_board_hash(b);
+    }
+    return CHESS_PASS_OK;
+}
+
 int chess_is_insufficient_material(const ChessBoard *b) {
     int wn = 0, wb = 0, bn = 0, bb = 0;
     int wb_color = -1, bb_color = -1;

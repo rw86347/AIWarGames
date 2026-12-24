@@ -66,6 +66,9 @@ enum FallbackPolicy {
 
 @MainActor
 final class ChessDuelController: ObservableObject {
+    /// Result of the last Coin Toss color choice (GUI note only), e.g. "Coin toss: you are White (first)".
+    @Published var coinTossNote: String = ""
+
     // Boot splash / setup screen
     @Published var showSetupScreen: Bool = ChessDuelLaunch.startOnSetupScreen
 
@@ -136,6 +139,31 @@ final class ChessDuelController: ObservableObject {
     @Published var autoFallbackToShortMsg: Bool = true
     @Published var gamesPlayed: Int = 0
 
+    // chessduel/2: 2.0s turn clock, timeout feedback banner, protocol alert & NTP clock sync
+    @Published var turnTimeRemaining: Double = ChessDuelWire.turnTimeoutSeconds
+    @Published var turnClockActive: Bool = false
+    @Published var turnBannerText: String = ""
+    @Published var turnBannerIsWarning: Bool = false
+    @Published var protocolAlertMessage: String? = nil
+    @Published var clockSynced: Bool = false
+    @Published var clockRttMs: Int64 = 0
+    @Published var clockOffsetMs: Int64 = 0
+
+    var protocolStatusBadge: String {
+        if mode != .local && clockSynced {
+            return "\(ChessDuelWire.protocolVersion) · synced (\(clockRttMs)ms RTT)"
+        }
+        return ChessDuelWire.protocolVersion
+    }
+
+    private var turnTimer: Timer? = nil
+    private var turnDeadlineDate: Date? = nil
+    private var remoteWatchdogDate: Date? = nil
+    private var turnIsLocal: Bool = true
+    private var turnToken: UInt64 = 0
+    private var bannerToken: UInt64 = 0
+    private var aiGeneration: UInt64 = 0
+
     // shortMSG state
     @Published var relayURL: String
     @Published var displayName: String
@@ -175,6 +203,9 @@ final class ChessDuelController: ObservableObject {
         setupShortMsgCallbacks()
         autoLoadWeights()
         updateStatusBanner()
+        if !showSetupScreen {
+            startTurnClock()
+        }
         scheduleAIIfNeeded()
     }
 
@@ -253,10 +284,16 @@ final class ChessDuelController: ObservableObject {
         }
         activeTransport = .none
         transportPill = ""
+        clockSynced = false
+        clockRttMs = 0
+        clockOffsetMs = 0
+        protocolAlertMessage = nil
+        stopTurnClock()
 
         switch new {
         case .local:
             resetBoard()
+            if !showSetupScreen { startTurnClock() }
             scheduleAIIfNeeded()
         case .bonjour:
             resetBoard()
@@ -346,6 +383,7 @@ final class ChessDuelController: ObservableObject {
         switch mode {
         case .local:
             resetBoard()
+            if !showSetupScreen { startTurnClock() }
             scheduleAIIfNeeded()
         case .bonjour, .shortMsg:
             if canSendPeerRestart {
@@ -384,6 +422,10 @@ final class ChessDuelController: ObservableObject {
 
     private func resetBoard(fen: String? = nil) {
         gameGeneration &+= 1
+        aiGeneration &+= 1
+        stopTurnClock()
+        turnBannerText = ""
+        turnBannerIsWarning = false
         showGameOverPopup = false
         undoStack.removeAll()
         aiThinking = false
@@ -406,6 +448,7 @@ final class ChessDuelController: ObservableObject {
         let undoEntry = UndoEntry(fen: state.fen, lastMove: lastMove, logCount: moveLog.count,
                                   whiteWins: whiteWins, draws: draws, blackWins: blackWins, gamesPlayed: gamesPlayed)
         guard state.apply(uci: uci) else { return }
+        aiGeneration &+= 1
         if mode == .local { undoStack.append(undoEntry) }
 
         if let pair = ChessState.uciSquares(uci) {
@@ -416,9 +459,11 @@ final class ChessDuelController: ObservableObject {
         let ply = state.ply
         let fenAfter = state.fen
         let st = state.status
+        let nowMs = ChessDuelWire.nowMs()
 
         if mode != .local, networkInMatch {
-            sendToPeer(.move(gameId: currentGameId, ply: ply, uci: uci, fen: fenAfter))
+            sendToPeer(.move(gameId: currentGameId, ply: ply, uci: uci, fen: fenAfter,
+                             sentMs: nowMs, turnDeadlineMs: nowMs + Int64(ChessDuelWire.turnTimeoutMs)))
         }
 
         if st != .ongoing {
@@ -430,6 +475,7 @@ final class ChessDuelController: ObservableObject {
             finishGame(result: res, reason: reason)
         } else {
             updateStatusBanner()
+            startTurnClock()
             scheduleAIIfNeeded()
         }
     }
@@ -437,6 +483,8 @@ final class ChessDuelController: ObservableObject {
     private func finishGame(result: String, reason: String) {
         guard !gameEnded else { return }
         gameEnded = true
+        aiGeneration &+= 1
+        stopTurnClock()
         aiThinking = false
         selectedSquare = nil
         legalTargets = []
@@ -446,7 +494,7 @@ final class ChessDuelController: ObservableObject {
         else if result == "0-1" { blackWins += 1 }
         else { draws += 1 }
 
-        let niceReason = reason.replacingOccurrences(of: "_", with: " ").capitalized
+        let niceReason = formatReason(reason, result: result)
         switch result {
         case "1-0": statusText = "White wins (1-0) — \(niceReason)"
         case "0-1": statusText = "Black wins (0-1) — \(niceReason)"
@@ -466,6 +514,7 @@ final class ChessDuelController: ObservableObject {
                 guard let self, self.gameGeneration == gen, self.gameEnded, self.autoRematch else { return }
                 if self.mode == .local {
                     self.resetBoard()
+                    if !self.showSetupScreen { self.startTurnClock() }
                     self.scheduleAIIfNeeded()
                 } else if self.canSendPeerRestart {
                     // Exactly one side starts the next game: the side that just played White.
@@ -492,6 +541,239 @@ final class ChessDuelController: ObservableObject {
         }
     }
 
+    private func formatReason(_ reason: String, result: String) -> String {
+        if reason == "timeout_in_check" {
+            let loser = (result == "1-0") ? "Black" : "White"
+            return "\(loser) timed out while in check"
+        }
+        return reason.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    // MARK: - 2.0-Second Turn Clock & Timeout Handling
+
+    private func showTurnBanner(_ text: String, warning: Bool = true) {
+        bannerToken &+= 1
+        let tok = bannerToken
+        turnBannerText = text
+        turnBannerIsWarning = warning
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            guard let self, self.bannerToken == tok else { return }
+            self.turnBannerText = ""
+            self.turnBannerIsWarning = false
+        }
+    }
+
+    private func stopTurnClock() {
+        turnTimer?.invalidate()
+        turnTimer = nil
+        turnDeadlineDate = nil
+        remoteWatchdogDate = nil
+        turnClockActive = false
+        turnToken &+= 1
+    }
+
+    private func startTurnClock(remoteSentMs: Int64? = nil) {
+        turnTimer?.invalidate()
+        turnTimer = nil
+        turnToken &+= 1
+
+        guard !showSetupScreen, !gameEnded else {
+            turnClockActive = false
+            return
+        }
+        if mode != .local && !networkInMatch {
+            turnClockActive = false
+            return
+        }
+
+        let tok = turnToken
+        let isLocal = (mode == .local) || (state.sideToMove == myNetworkColor)
+        turnIsLocal = isLocal
+
+        let now = Date()
+        let baseSec = ChessDuelWire.turnTimeoutSeconds
+        let halfRttSec = clockSynced ? max(0.0, Double(clockRttMs) / 2000.0) : 0.0
+
+        let deadline: Date
+        if isLocal {
+            if let rSent = remoteSentMs, rSent > 0, clockSynced {
+                // Convert remote send timestamp into local clock and account for one-way transit
+                let localSentMs = rSent - clockOffsetMs
+                let nowMs = ChessDuelWire.nowMs()
+                let transitSec = max(0.0, min(0.25, Double(nowMs - localSentMs) / 1000.0 - halfRttSec))
+                deadline = now.addingTimeInterval(max(0.1, baseSec - transitSec))
+            } else {
+                deadline = now.addingTimeInterval(baseSec)
+            }
+            remoteWatchdogDate = nil
+        } else {
+            // Opponent's visual 2.0s countdown accounts for one-way transit; watchdog adds full RTT + 1.0s grace
+            deadline = now.addingTimeInterval(baseSec + halfRttSec)
+            remoteWatchdogDate = now.addingTimeInterval(baseSec + (halfRttSec * 2.0) + 1.0)
+        }
+
+        turnDeadlineDate = deadline
+        turnTimeRemaining = max(0.0, deadline.timeIntervalSince(now))
+        turnClockActive = true
+
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickTurnClock(token: tok)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        turnTimer = timer
+    }
+
+    private func tickTurnClock(token: UInt64) {
+        guard token == turnToken, turnClockActive, !gameEnded, !showSetupScreen else { return }
+        let now = Date()
+        if let deadline = turnDeadlineDate {
+            turnTimeRemaining = max(0.0, deadline.timeIntervalSince(now))
+            if turnIsLocal && now >= deadline {
+                handleLocalTurnTimeout(token: token)
+                return
+            }
+        }
+        if !turnIsLocal, let watchdog = remoteWatchdogDate, now >= watchdog {
+            handleRemoteSilenceTimeout(token: token)
+        }
+    }
+
+    /// Force-expire the active local turn (used by timer and unit tests).
+    func triggerLocalTurnTimeoutNow() {
+        guard !gameEnded else { return }
+        handleLocalTurnTimeout(token: turnToken)
+    }
+
+    private func handleLocalTurnTimeout(token: UInt64) {
+        guard token == turnToken, !gameEnded, !showSetupScreen else { return }
+        stopTurnClock()
+        aiGeneration &+= 1
+        aiThinking = false
+        selectedSquare = nil
+        legalTargets = []
+        pendingPromotion = nil
+
+        let timedOutSide = state.sideToMove
+        let undoEntry = UndoEntry(fen: state.fen, lastMove: lastMove, logCount: moveLog.count,
+                                  whiteWins: whiteWins, draws: draws, blackWins: blackWins, gamesPlayed: gamesPlayed)
+        let nowMs = ChessDuelWire.nowMs()
+        let passResult = state.applyTurnTimeout()
+
+        switch passResult {
+        case .inCheckLoss:
+            let winner = (timedOutSide == .white) ? "0-1" : "1-0"
+            if mode != .local && networkInMatch {
+                sendToPeer(.timeout(gameId: currentGameId, ply: state.ply,
+                                    timedOutSide: timedOutSide.protocolName,
+                                    inCheckForfeit: true, fen: state.fen,
+                                    sentMs: nowMs, elapsedMs: ChessDuelWire.turnTimeoutMs))
+                sendToPeer(.gameover(gameId: currentGameId, result: winner, reason: "timeout_in_check"))
+            }
+            showTurnBanner("⏱ 2.0s expired while in check — \(timedOutSide.label) loses!", warning: true)
+            finishGame(result: winner, reason: "timeout_in_check")
+
+        case .passed:
+            if mode == .local { undoStack.append(undoEntry) }
+            lastMove = nil
+            moveLog.append("(timeout)")
+
+            if mode != .local && networkInMatch {
+                sendToPeer(.timeout(gameId: currentGameId, ply: state.ply,
+                                    timedOutSide: timedOutSide.protocolName,
+                                    inCheckForfeit: false, fen: state.fen,
+                                    sentMs: nowMs, elapsedMs: ChessDuelWire.turnTimeoutMs))
+                showTurnBanner("⏱ 2.0s expired — you lost your turn!", warning: true)
+            } else {
+                showTurnBanner("⏱ 2.0s expired — \(timedOutSide.label) lost its turn!", warning: true)
+            }
+
+            let st = state.status
+            if st != .ongoing {
+                let res = state.resultString
+                let reason = st.reasonString
+                if mode != .local && networkInMatch {
+                    sendToPeer(.gameover(gameId: currentGameId, result: res, reason: reason))
+                }
+                finishGame(result: res, reason: reason)
+            } else {
+                updateStatusBanner()
+                startTurnClock()
+                scheduleAIIfNeeded()
+            }
+
+        case .invalid:
+            break
+        }
+    }
+
+    private func handleRemoteSilenceTimeout(token: UInt64) {
+        guard token == turnToken, !gameEnded, mode != .local, networkInMatch else { return }
+        guard state.sideToMove != myNetworkColor else { return }
+        stopTurnClock()
+
+        let timedOutSide = state.sideToMove
+        let nowMs = ChessDuelWire.nowMs()
+        let passResult = state.applyTurnTimeout()
+
+        switch passResult {
+        case .inCheckLoss:
+            let winner = (myNetworkColor == .white) ? "1-0" : "0-1"
+            sendToPeer(.timeout(gameId: currentGameId, ply: state.ply,
+                                timedOutSide: timedOutSide.protocolName,
+                                inCheckForfeit: true, fen: state.fen,
+                                sentMs: nowMs, elapsedMs: ChessDuelWire.turnTimeoutMs))
+            sendToPeer(.gameover(gameId: currentGameId, result: winner, reason: "timeout_in_check"))
+            showTurnBanner("⏱ Opponent timed out while in check — you win!", warning: true)
+            finishGame(result: winner, reason: "timeout_in_check")
+
+        case .passed:
+            lastMove = nil
+            moveLog.append("(timeout)")
+            sendToPeer(.timeout(gameId: currentGameId, ply: state.ply,
+                                timedOutSide: timedOutSide.protocolName,
+                                inCheckForfeit: false, fen: state.fen,
+                                sentMs: nowMs, elapsedMs: ChessDuelWire.turnTimeoutMs))
+            showTurnBanner("⏱ Opponent timed out (2.0s) — opponent lost their turn! Your move.", warning: true)
+            let st = state.status
+            if st != .ongoing {
+                let res = state.resultString
+                let reason = st.reasonString
+                sendToPeer(.gameover(gameId: currentGameId, result: res, reason: reason))
+                finishGame(result: res, reason: reason)
+            } else {
+                updateStatusBanner()
+                startTurnClock()
+                scheduleAIIfNeeded()
+            }
+
+        case .invalid:
+            break
+        }
+    }
+
+    func dismissProtocolAlert() {
+        protocolAlertMessage = nil
+    }
+
+    private func handleProtocolMismatch(receivedProto: String, peerLabel: String) {
+        cancelFallbackWatch()
+        stopTurnClock()
+        networkInMatch = false
+        clockSynced = false
+        let shown = receivedProto.isEmpty ? "unknown" : receivedProto
+        let msg = "Protocol mismatch: peer uses \(shown) — both sides must upgrade to \(ChessDuelWire.protocolVersion)"
+        protocolAlertMessage = msg
+        statusText = msg
+        if mode == .bonjour {
+            bonjourStatus = msg
+        } else if mode == .shortMsg {
+            shortMsgStatus = "Protocol mismatch (\(peerLabel))"
+            shortMsgError = msg
+        }
+    }
+
     // MARK: - AI Scheduling
 
     private func scheduleAIIfNeeded() {
@@ -501,6 +783,7 @@ final class ChessDuelController: ObservableObject {
         let snapshot = state
         let model = weights
         let gen = gameGeneration
+        let aiGen = aiGeneration
 
         aiQueue.async { [weak self] in
             let chosen: String?
@@ -512,7 +795,7 @@ final class ChessDuelController: ObservableObject {
             // Tiny visual pacing for AI vs AI so moves are observable
             Thread.sleep(forTimeInterval: 0.06)
             DispatchQueue.main.async {
-                guard let self, self.gameGeneration == gen else { return }
+                guard let self, self.gameGeneration == gen, self.aiGeneration == aiGen else { return }
                 self.aiThinking = false
                 guard self.isCurrentTurnAI, let uci = chosen else { return }
                 self.submitLocalMove(uci)
@@ -545,6 +828,9 @@ final class ChessDuelController: ObservableObject {
         transport.onMessage = { [weak self] msg in
             self?.handleNetworkMessage(msg, senderMD5: "bonjour-peer", senderName: self?.bonjourPeerName ?? "Peer", via: .bonjour)
         }
+        transport.onProtocolMismatch = { [weak self] receivedProto, _ in
+            self?.handleProtocolMismatch(receivedProto: receivedProto, peerLabel: self?.bonjourPeerName ?? "Bonjour peer")
+        }
         bonjourTransport = transport
         bonjourStatus = "Advertising as \(localName)…"
         transport.start()
@@ -566,7 +852,9 @@ final class ChessDuelController: ObservableObject {
             guard let self, self.currentGameId == gameId, !self.activeTransport.isShortMsg else { return }
             let fen = ChessState().fen
             self.bonjourStatus = "Challenge sent to \(peer.name)…"
-            transport.send(.challenge(gameId: gameId, hostColor: asColor.protocolName, fen: fen, timeControl: "none"))
+            transport.send(.challenge(gameId: gameId, hostColor: asColor.protocolName, fen: fen,
+                                      timeControl: "2s/move", sentMs: ChessDuelWire.nowMs(),
+                                      turnTimeoutMs: ChessDuelWire.turnTimeoutMs))
         }
     }
 
@@ -644,7 +932,9 @@ final class ChessDuelController: ObservableObject {
         statusText = "\(reason) - using shortMSG fallback…"
         if !shortMsgReady { initShortMsgIfNeeded() }
         shortMsgTransport.startPolling(waitSec: 0.5)
-        shortMsgTransport.send(.challenge(gameId: gameId, hostColor: fallbackColor.protocolName, fen: fen, timeControl: "none"),
+        shortMsgTransport.send(.challenge(gameId: gameId, hostColor: fallbackColor.protocolName, fen: fen,
+                                          timeControl: "2s/move", sentMs: ChessDuelWire.nowMs(),
+                                          turnTimeoutMs: ChessDuelWire.turnTimeoutMs),
                                toMD5: friend.md5) { [weak self] err in
             guard let self else { return }
             if let err {
@@ -682,6 +972,9 @@ final class ChessDuelController: ObservableObject {
         }
         shortMsgTransport.onError = { [weak self] err in
             self?.shortMsgError = err
+        }
+        shortMsgTransport.onProtocolMismatch = { [weak self] _, senderName, receivedProto, _ in
+            self?.handleProtocolMismatch(receivedProto: receivedProto, peerLabel: senderName)
         }
     }
 
@@ -757,7 +1050,9 @@ final class ChessDuelController: ObservableObject {
         currentGameId = gameId
         let fen = ChessState().fen
         shortMsgStatus = "Sending challenge to \(friend.name)…"
-        shortMsgTransport.send(.challenge(gameId: gameId, hostColor: asColor.protocolName, fen: fen, timeControl: "none"), toMD5: friend.md5) { [weak self] err in
+        shortMsgTransport.send(.challenge(gameId: gameId, hostColor: asColor.protocolName, fen: fen,
+                                          timeControl: "2s/move", sentMs: ChessDuelWire.nowMs(),
+                                          turnTimeoutMs: ChessDuelWire.turnTimeoutMs), toMD5: friend.md5) { [weak self] err in
             guard let self else { return }
             if let err {
                 self.shortMsgError = err.localizedDescription
@@ -787,18 +1082,36 @@ final class ChessDuelController: ObservableObject {
         startNetworkGame(gameId: newId, myColor: nextColor, fen: nil)
     }
 
-    // MARK: - Shared chessduel/1 Protocol Handler
+    // MARK: - Shared chessduel/2 Protocol Handler
 
     private func handleNetworkMessage(_ msg: ChessDuelWire.Message, senderMD5: String, senderName: String,
                                       via: ActiveTransport) {
+        let recvMs = ChessDuelWire.nowMs()
         let viaShortMsg = via.isShortMsg
         // While Bonjour mode is waiting on a Bonjour handshake, ignore stale shortMSG frames
-        // from earlier games; a fresh shortMSG challenge is still accepted below.
+        // from earlier games; a fresh shortMSG challenge or protoError is still handled below.
         if mode == .bonjour, viaShortMsg, activeTransport == .bonjour, !bonjourHandshakeDone {
-            if case .challenge = msg {} else if case .accept = msg {} else { return }
+            switch msg {
+            case .challenge, .accept, .protoError: break
+            default: return
+            }
         }
         switch msg {
-        case let .challenge(gameId, hostColor, fen, _):
+        case let .protoError(_, _, receivedProto, errorMsg):
+            cancelFallbackWatch()
+            stopTurnClock()
+            networkInMatch = false
+            clockSynced = false
+            let text = errorMsg.isEmpty
+                ? "Protocol mismatch: peer uses \(receivedProto) — both sides must upgrade to \(ChessDuelWire.protocolVersion)"
+                : errorMsg
+            protocolAlertMessage = text
+            statusText = text
+            if mode == .bonjour { bonjourStatus = text }
+            else if mode == .shortMsg { shortMsgError = text }
+
+        case let .challenge(gameId, hostColor, fen, _, remoteSentMs, _):
+            protocolAlertMessage = nil
             cancelFallbackWatch()
             bonjourHandshakeDone = true
             if viaShortMsg {
@@ -817,21 +1130,35 @@ final class ChessDuelController: ObservableObject {
             let myId = viaShortMsg ? myMD5 : "guest"
             let whiteId = (mySide == .white) ? myId : senderMD5
             let blackId = (mySide == .black) ? myId : senderMD5
-            let acceptMsg = ChessDuelWire.Message.accept(gameId: gameId, white: whiteId, black: blackId)
+            let t2 = ChessDuelWire.nowMs()
+            let acceptMsg = ChessDuelWire.Message.accept(
+                gameId: gameId, white: whiteId, black: blackId,
+                t0: remoteSentMs, t1: recvMs, t2: t2
+            )
+            let syncMsg = ChessDuelWire.Message.sync(gameId: gameId, t0: ChessDuelWire.nowMs())
             if !viaShortMsg {
                 bonjourTransport?.send(acceptMsg)
+                bonjourTransport?.send(syncMsg)
                 bonjourStatus = "Accepted match (you are \(mySide.label))"
             } else {
                 shortMsgTransport.send(acceptMsg, toMD5: senderMD5)
+                shortMsgTransport.send(syncMsg, toMD5: senderMD5)
                 shortMsgStatus = "In match vs \(senderName) (\(mySide.label)) via \(activeTransport.pillText)"
                 if mode == .bonjour { bonjourStatus = "Playing \(senderName) via shortMSG fallback" }
             }
             startNetworkGame(gameId: gameId, myColor: mySide, fen: fen.isEmpty ? nil : fen)
 
-        case let .accept(gameId, white, black):
+        case let .accept(gameId, white, black, t0, t1, t2):
             guard gameId == currentGameId else { return }
+            protocolAlertMessage = nil
             cancelFallbackWatch()
             bonjourHandshakeDone = true
+            if t0 > 0 && t1 > 0 && t2 > 0 {
+                let sync = ChessDuelWire.computeClockSync(t0: t0, t1: t1, t2: t2, t3: recvMs)
+                clockRttMs = sync.rttMs
+                clockOffsetMs = sync.offsetMs
+                clockSynced = true
+            }
             let mySide: ChessSide
             if viaShortMsg {
                 mySide = (white == myMD5) ? .white : (black == myMD5 ? .black : hostPreferredColor)
@@ -843,7 +1170,25 @@ final class ChessDuelController: ObservableObject {
             }
             startNetworkGame(gameId: gameId, myColor: mySide, fen: nil)
 
-        case let .move(gameId, _, uci, remoteFen):
+        case let .sync(gameId, t0):
+            guard gameId == currentGameId || currentGameId.isEmpty else { return }
+            let ack = ChessDuelWire.Message.syncAck(gameId: gameId, t0: t0, t1: recvMs, t2: ChessDuelWire.nowMs())
+            if !viaShortMsg {
+                bonjourTransport?.send(ack)
+            } else if !senderMD5.isEmpty {
+                shortMsgTransport.send(ack, toMD5: senderMD5)
+            }
+
+        case let .syncAck(gameId, t0, t1, t2):
+            guard gameId == currentGameId || currentGameId.isEmpty else { return }
+            if t0 > 0 && t1 > 0 && t2 > 0 {
+                let sync = ChessDuelWire.computeClockSync(t0: t0, t1: t1, t2: t2, t3: recvMs)
+                clockRttMs = sync.rttMs
+                clockOffsetMs = sync.offsetMs
+                clockSynced = true
+            }
+
+        case let .move(gameId, _, uci, remoteFen, sentMs, _):
             guard networkInMatch, gameId == currentGameId, !gameEnded else { return }
             guard state.sideToMove != myNetworkColor else { return }
 
@@ -869,6 +1214,44 @@ final class ChessDuelController: ObservableObject {
                 finishGame(result: state.resultString, reason: st.reasonString)
             } else {
                 updateStatusBanner()
+                startTurnClock(remoteSentMs: sentMs)
+                scheduleAIIfNeeded()
+            }
+
+        case let .timeout(gameId, _, _, inCheckForfeit, remoteFen, sentMs, _):
+            guard networkInMatch, gameId == currentGameId, !gameEnded else { return }
+            guard state.sideToMove != myNetworkColor else { return }
+
+            if inCheckForfeit {
+                let winner = (myNetworkColor == .white) ? "1-0" : "0-1"
+                showTurnBanner("⏱ Opponent timed out while in check — you win!", warning: true)
+                finishGame(result: winner, reason: "timeout_in_check")
+                return
+            }
+
+            let passResult = state.applyTurnTimeout()
+            if passResult == .inCheckLoss {
+                let winner = (myNetworkColor == .white) ? "1-0" : "0-1"
+                showTurnBanner("⏱ Opponent timed out while in check — you win!", warning: true)
+                finishGame(result: winner, reason: "timeout_in_check")
+                return
+            }
+            if !remoteFen.isEmpty && !ChessDuelWire.fenCoreEqual(state.fen, remoteFen) {
+                let winner = (myNetworkColor == .white) ? "1-0" : "0-1"
+                sendGameOver(result: winner, reason: "illegal_move")
+                finishGame(result: winner, reason: "illegal_move")
+                return
+            }
+            lastMove = nil
+            moveLog.append("(timeout)")
+            showTurnBanner("⏱ Opponent timed out (2.0s) — opponent lost their turn! Your move.", warning: true)
+
+            let st = state.status
+            if st != .ongoing {
+                finishGame(result: state.resultString, reason: st.reasonString)
+            } else {
+                updateStatusBanner()
+                startTurnClock(remoteSentMs: sentMs)
                 scheduleAIIfNeeded()
             }
 
@@ -897,13 +1280,14 @@ final class ChessDuelController: ObservableObject {
         networkInMatch = true
         flipped = (myColor == .black)
         resetBoard(fen: fen)
+        startTurnClock()
         scheduleAIIfNeeded()
     }
 
     // MARK: - Game Over Popup
 
     private func prepareGameOverPopup(result: String, reason: String) {
-        let niceReason = reason.replacingOccurrences(of: "_", with: " ").capitalized
+        let niceReason = formatReason(reason, result: result)
         if mode == .local {
             switch result {
             case "1-0": gameOverHeadline = "White Wins"
@@ -925,6 +1309,31 @@ final class ChessDuelController: ObservableObject {
         newGame()
     }
 
+    // MARK: - Coin Toss (GUI only: picks the host color locally, then uses the existing challenge calls)
+
+    /// 50/50 choice of White (moves first) or Black. Does not change the protocol.
+    func coinTossColor() -> ChessSide {
+        let side: ChessSide = Bool.random() ? .white : .black
+        coinTossNote = side == .white ? "Coin toss: you are White (first)" : "Coin toss: you are Black (opponent moves first)"
+        return side
+    }
+
+    func findMatchByCoinToss() {
+        findMatch(asColor: coinTossColor())
+    }
+
+    func challengeBonjourPeerByCoinToss(_ peer: BonjourPeer) {
+        challengeBonjourPeer(peer, asColor: coinTossColor())
+    }
+
+    func hostShortMsgMatchByCoinToss() {
+        guard selectedFriend != nil else {
+            shortMsgError = "Add a friend's QR code first."
+            return
+        }
+        hostShortMsgMatch(asColor: coinTossColor())
+    }
+
     // MARK: - Setup Splash
 
     /// Leave the setup splash and enter the board. This Mac starts a fresh game with the chosen players.
@@ -933,12 +1342,15 @@ final class ChessDuelController: ObservableObject {
         if mode == .local {
             resetBoard()
         }
+        startTurnClock()
         scheduleAIIfNeeded()
     }
 
     /// Return to the setup splash (e.g. for a new match). Play is held until Begin Match.
     func returnToSetup() {
         gameGeneration &+= 1
+        aiGeneration &+= 1
+        stopTurnClock()
         showGameOverPopup = false
         aiThinking = false
         pendingPromotion = nil
@@ -987,6 +1399,7 @@ final class ChessDuelController: ObservableObject {
             }
         }
         updateStatusBanner()
+        startTurnClock()
         scheduleAIIfNeeded()
     }
 }

@@ -37,9 +37,37 @@ struct ContentView: View {
 
     private var boardScreen: some View {
         HStack(spacing: 14) {
-            // Left: Status bar + Chess Board
-            VStack(spacing: 8) {
+            // Left: Status bar + Timeout/Protocol Banners + Chess Board
+            VStack(spacing: 6) {
                 boardHeaderBar
+                if let protoErr = controller.protocolAlertMessage {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.white)
+                        Text(protoErr)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("Dismiss") { controller.dismissProtocolAlert() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.red.opacity(0.88)))
+                } else if !controller.turnBannerText.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(controller.turnBannerText)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(controller.turnBannerIsWarning ? Color.orange.opacity(0.92) : Color.blue.opacity(0.85)))
+                }
                 ChessBoardView(controller: controller)
                     .frame(width: 504, height: 504)
             }
@@ -57,6 +85,19 @@ struct ContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+
+                HStack(spacing: 6) {
+                    Image(systemName: controller.clockSynced ? "clock.badge.checkmark" : "network")
+                        .font(.system(size: 10))
+                        .foregroundColor(controller.clockSynced ? .green : .secondary)
+                    Text(controller.protocolStatusBadge)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(controller.clockSynced ? .green : .secondary)
+                    Spacer()
+                    Text("2.0s/move")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
 
                 modePanel
 
@@ -85,6 +126,17 @@ struct ContentView: View {
 
     // MARK: - Board Header
 
+    /// Peer modes before a match is connected: say clearly that we are waiting, not that play started.
+    private var headerStatusText: String {
+        if controller.mode != .local && !controller.networkInMatch && !controller.gameEnded {
+            if controller.mode == .shortMsg && controller.shortMsgWaitingForChallenge {
+                return "Waiting for opponent's challenge…"
+            }
+            return "Waiting for opponent…"
+        }
+        return controller.statusText
+    }
+
     private var boardHeaderBar: some View {
         HStack(spacing: 8) {
             Circle()
@@ -92,10 +144,13 @@ struct ContentView: View {
                 .overlay(Circle().stroke(Color.secondary.opacity(0.6), lineWidth: 1))
                 .frame(width: 12, height: 12)
 
-            Text(controller.statusText)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
+            Text(headerStatusText)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .help(headerStatusText)
 
             if !controller.transportPill.isEmpty, controller.mode != .local {
                 Text(controller.transportPill)
@@ -109,9 +164,23 @@ struct ContentView: View {
 
             Spacer()
 
+            if controller.turnClockActive && !controller.gameEnded {
+                let rem = controller.turnTimeRemaining
+                let clockColor: Color = rem <= 0.4 ? .red : (rem <= 0.8 ? .orange : .primary)
+                Text(String(format: "⏱ %.1fs", rem))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(clockColor.opacity(rem <= 0.8 ? 0.18 : 0.10)))
+                    .foregroundColor(clockColor)
+                    .fixedSize()
+                    .help("2.0s per-move clock — expire to lose your turn (or lose immediately if in check)")
+            }
+
             Text("Move \(controller.state.fullmove)")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
+                .fixedSize()
 
             Button {
                 controller.flipped.toggle()
@@ -125,8 +194,9 @@ struct ContentView: View {
             Button {
                 controller.undoMove()
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
+                Image(systemName: "arrow.uturn.backward")
             }
+            .accessibilityLabel("Undo")
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!controller.canUndo)
@@ -137,8 +207,9 @@ struct ContentView: View {
             Button {
                 controller.returnToSetup()
             } label: {
-                Label("Setup", systemImage: "person.2")
+                Image(systemName: "person.2")
             }
+            .accessibilityLabel("Setup")
             .buttonStyle(.bordered)
             .controlSize(.small)
             .help("Back to Match Setup (who / how we are playing)")
@@ -146,8 +217,9 @@ struct ContentView: View {
             Button {
                 controller.newGame()
             } label: {
-                Label("Restart", systemImage: "arrow.counterclockwise")
+                Image(systemName: "arrow.counterclockwise")
             }
+            .accessibilityLabel("Restart")
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
             .help("Restart / New Game (works in every mode)")
@@ -204,15 +276,25 @@ struct ContentView: View {
                 networkPlayerRow
 
                 HStack(spacing: 8) {
-                    Button("Find Match (W)") { controller.findMatch(asColor: .white) }
+                    Button("Coin Toss") { controller.findMatchByCoinToss() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .help("Randomly pick White or Black, then find a match")
+                    Button("Find Match (W)") { controller.coinTossNote = ""; controller.findMatch(asColor: .white) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                    Button("Find Match (B)") { controller.findMatch(asColor: .black) }
+                    Button("Find Match (B)") { controller.coinTossNote = ""; controller.findMatch(asColor: .black) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     Toggle("Fallback to shortMSG", isOn: $controller.autoFallbackToShortMsg)
                         .toggleStyle(.checkbox)
                         .font(.system(size: 11))
+                }
+
+                if !controller.coinTossNote.isEmpty {
+                    Text(controller.coinTossNote)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
                 }
 
                 Text(controller.bonjourStatus)
@@ -237,12 +319,19 @@ struct ContentView: View {
                                         .font(.system(size: 12, weight: .medium))
                                         .lineLimit(1)
                                     Spacer()
+                                    Button("Coin Toss") {
+                                        controller.challengeBonjourPeerByCoinToss(peer)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
                                     Button("Play W") {
+                                        controller.coinTossNote = ""
                                         controller.challengeBonjourPeer(peer, asColor: .white)
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.mini)
                                     Button("Play B") {
+                                        controller.coinTossNote = ""
                                         controller.challengeBonjourPeer(peer, asColor: .black)
                                     }
                                     .buttonStyle(.bordered)
@@ -314,7 +403,16 @@ struct ContentView: View {
                 networkPlayerRow
 
                 HStack(spacing: 6) {
+                    Button("Coin Toss") {
+                        controller.hostShortMsgMatchByCoinToss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(controller.selectedFriend == nil)
+                    .help("Randomly pick White or Black, then host")
+
                     Button("Host White") {
+                        controller.coinTossNote = ""
                         controller.hostShortMsgMatch(asColor: .white)
                     }
                     .buttonStyle(.bordered)
@@ -322,6 +420,7 @@ struct ContentView: View {
                     .disabled(controller.selectedFriend == nil)
 
                     Button("Host Black") {
+                        controller.coinTossNote = ""
                         controller.hostShortMsgMatch(asColor: .black)
                     }
                     .buttonStyle(.bordered)
@@ -333,6 +432,12 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                }
+
+                if !controller.coinTossNote.isEmpty {
+                    Text(controller.coinTossNote)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
                 }
 
                 Text(controller.shortMsgStatus)
@@ -461,8 +566,10 @@ struct ContentView: View {
         var i = 0
         while i < controller.moveLog.count {
             let num = (i / 2) + 1
-            let w = controller.moveLog[i]
-            let b = (i + 1 < controller.moveLog.count) ? controller.moveLog[i + 1] : ""
+            let rawW = controller.moveLog[i]
+            let rawB = (i + 1 < controller.moveLog.count) ? controller.moveLog[i + 1] : ""
+            let w = (rawW == "(timeout)") ? "(timeout — lost turn)" : rawW
+            let b = (rawB == "(timeout)") ? "(timeout — lost turn)" : rawB
             lines.append("\(num). \(w) \(b)")
             i += 2
         }

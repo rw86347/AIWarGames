@@ -450,6 +450,11 @@ int cd_board_apply_uci(ChessBoard *board, const char *uci) {
     return chess_apply_uci(board, uci);
 }
 
+int cd_board_apply_turn_timeout(ChessBoard *board) {
+    if (!board) return CHESS_PASS_INVALID;
+    return chess_apply_turn_timeout(board);
+}
+
 int cd_board_fen(const ChessBoard *board, char *buf, size_t buf_size) {
     if (!board || !buf) return -1;
     return chess_board_to_fen(board, buf, buf_size);

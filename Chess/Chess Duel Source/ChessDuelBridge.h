@@ -28,6 +28,10 @@ int cd_board_legal_ucis(const ChessBoard *board, char *uci_buf, size_t buf_size)
 /* Convenience wrapper for Swift: returns 0 if move applied, -1 if illegal. */
 int cd_board_apply_uci(ChessBoard *board, const char *uci);
 
+/* Convenience wrapper for Swift: apply 2.0s turn timeout (lose-your-turn pass).
+ * Returns CHESS_PASS_OK (0), CHESS_PASS_IN_CHECK_LOSS (1), or CHESS_PASS_INVALID (-1). */
+int cd_board_apply_turn_timeout(ChessBoard *board);
+
 /* Convenience wrapper for Swift: exports FEN to buf. */
 int cd_board_fen(const ChessBoard *board, char *buf, size_t buf_size);
 

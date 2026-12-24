@@ -8,7 +8,7 @@ func assertTrue(_ cond: Bool, _ msg: String) {
 }
 
 func test1RulesBridge() {
-    print("[1/5] Testing unmodified chess_rules + chessduel/1 protocol bridge...")
+    print("[1/5] Testing chess_rules + chessduel/2 protocol bridge...")
     var state = ChessState()
     let legal = state.legalUCIs()
     assertTrue(legal.count == 20, "Expected 20 opening moves, got \(legal.count)")
@@ -26,13 +26,13 @@ func test1RulesBridge() {
     let moveFrame = ChessDuelWire.Message.move(gameId: "t-1", ply: 7, uci: "h5f7", fen: state.fen)
     guard let encoded = ChessDuelWire.encode(moveFrame),
           let decoded = ChessDuelWire.decode(encoded),
-          case let .move(gid, ply, uci, fen) = decoded else {
+          case let .move(gid, ply, uci, fen, _, _) = decoded else {
         assertTrue(false, "Wire encode/decode failed")
         return
     }
     assertTrue(gid == "t-1" && ply == 7 && uci == "h5f7", "Decoded move fields mismatch")
     assertTrue(ChessDuelWire.fenCoreEqual(fen, state.fen), "FEN core equality failed")
-    print("  PASS: 20 opening moves, Scholar's Mate checkmate, chessduel/1 wire round-trip.")
+    print("  PASS: 20 opening moves, Scholar's Mate checkmate, chessduel/2 wire round-trip.")
 }
 
 func test2WeightsLoad() -> ChessWeights? {
@@ -113,9 +113,9 @@ func test4BonjourAIMatch(weights: ChessWeights?) {
 
     guest.onMessage = { msg in
         switch msg {
-        case let .challenge(gid, _, _, _):
+        case let .challenge(gid, _, _, _, _, _):
             guest.send(.accept(gameId: gid, white: "host", black: "guest"))
-        case let .move(gid, _, uci, remoteFen):
+        case let .move(gid, _, uci, remoteFen, _, _):
             assertTrue(guestBoard.apply(uci: uci), "Guest failed applying host move \(uci)")
             assertTrue(ChessDuelWire.fenCoreEqual(guestBoard.fen, remoteFen), "Guest FEN desync")
             if guestBoard.ply >= targetPlies || guestBoard.status != .ongoing {
@@ -135,11 +135,11 @@ func test4BonjourAIMatch(weights: ChessWeights?) {
 
     host.onMessage = { msg in
         switch msg {
-        case let .accept(gid, _, _):
+        case let .accept(gid, _, _, _, _, _):
             let first = chooseMove(hostBoard)
             assertTrue(hostBoard.apply(uci: first), "Host illegal opening move")
             host.send(.move(gameId: gid, ply: hostBoard.ply, uci: first, fen: hostBoard.fen))
-        case let .move(gid, _, uci, remoteFen):
+        case let .move(gid, _, uci, remoteFen, _, _):
             assertTrue(hostBoard.apply(uci: uci), "Host failed applying guest move \(uci)")
             assertTrue(ChessDuelWire.fenCoreEqual(hostBoard.fen, remoteFen), "Host FEN desync")
             if hostBoard.ply >= targetPlies || hostBoard.status != .ongoing {
@@ -240,9 +240,9 @@ func test5ShortMsgMatch(weights: ChessWeights?) {
 
     bob.onMessage = { sender, _, msg in
         switch msg {
-        case let .challenge(gid, _, _, _):
+        case let .challenge(gid, _, _, _, _, _):
             bob.send(.accept(gameId: gid, white: aliceMD5, black: bobMD5), toMD5: sender)
-        case let .move(gid, _, uci, remoteFen):
+        case let .move(gid, _, uci, remoteFen, _, _):
             assertTrue(boardB.apply(uci: uci), "Bob illegal move \(uci)")
             assertTrue(ChessDuelWire.fenCoreEqual(boardB.fen, remoteFen), "Bob FEN desync")
             if boardB.ply >= targetPlies || boardB.status != .ongoing {
@@ -260,11 +260,11 @@ func test5ShortMsgMatch(weights: ChessWeights?) {
 
     alice.onMessage = { sender, _, msg in
         switch msg {
-        case let .accept(gid, _, _):
+        case let .accept(gid, _, _, _, _, _):
             let m = chooseMove(boardA)
             assertTrue(boardA.apply(uci: m), "Alice illegal opening")
             alice.send(.move(gameId: gid, ply: boardA.ply, uci: m, fen: boardA.fen), toMD5: sender)
-        case let .move(gid, _, uci, remoteFen):
+        case let .move(gid, _, uci, remoteFen, _, _):
             assertTrue(boardA.apply(uci: uci), "Alice illegal move \(uci)")
             assertTrue(ChessDuelWire.fenCoreEqual(boardA.fen, remoteFen), "Alice FEN desync")
             if boardA.ply >= targetPlies || boardA.status != .ongoing {
@@ -410,7 +410,7 @@ func test8ControllerFallbackAndPeerRestart() {
 
     opponent.onMessage = { sender, _, msg in
         switch msg {
-        case let .challenge(gid, hostColor, _, _):
+        case let .challenge(gid, hostColor, _, _, _, _):
             oppGameId = gid
             oppBoard = ChessState()
             let hostSide: ChessSide = hostColor == "black" ? .black : .white
@@ -423,7 +423,7 @@ func test8ControllerFallbackAndPeerRestart() {
                     opponent.send(.move(gameId: gid, ply: oppBoard.ply, uci: m, fen: oppBoard.fen), toMD5: sender)
                 }
             }
-        case let .move(_, _, uci, _):
+        case let .move(_, _, uci, _, _, _):
             _ = oppBoard.apply(uci: uci)
             if oppBoard.status == .ongoing, oppBoard.ply < 6 {
                 let m = oppMove(); _ = oppBoard.apply(uci: m)
@@ -496,7 +496,7 @@ func test9AlphaBetaSearch(weights: ChessWeights?) {
     }
     let dt1 = Date().timeIntervalSince(t0)
     assertTrue(mateMove == "h5f7", "Expected immediate mate h5f7, got \(mateMove)")
-    assertTrue(dt1 < 1.0, "Search exceeded time budget: \(dt1)s")
+    assertTrue(dt1 < 1.95, "Search exceeded 2.0s turn budget: \(dt1)s")
 
     // 2) Forced tactical capture / back-rank mate: White Rd1xd8#
     guard let capState = ChessState(fen: "3q2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1") else {
@@ -510,7 +510,7 @@ func test9AlphaBetaSearch(weights: ChessWeights?) {
     }
     let dt2 = Date().timeIntervalSince(t1)
     assertTrue(capMove == "d1d8", "Expected Rd1xd8, got \(capMove)")
-    assertTrue(dt2 < 1.0, "Search exceeded time budget: \(dt2)s")
+    assertTrue(dt2 < 1.95, "Search exceeded 2.0s turn budget: \(dt2)s")
 
     // 3) Avoid hanging queen to a pawn/piece in 1-ply reply (White queen on d4 attacked by Black knight on c6? No, White to move with Queen on d4 attacked by Black rook on d8, undefended)
     // Simpler: White has Qg4 and Black has Re4? Even cleaner: White to move, start position completes cleanly within budget.
@@ -522,11 +522,214 @@ func test9AlphaBetaSearch(weights: ChessWeights?) {
     }
     let dt3 = Date().timeIntervalSince(t2)
     assertTrue(startState.legalUCIs().contains(openMove), "Opening move \(openMove) not legal")
-    assertTrue(dt3 < 1.0, "Opening search took too long: \(dt3)s")
+    assertTrue(dt3 < 1.95, "Opening search exceeded 2.0s turn budget: \(dt3)s")
 
     print(String(format: "  PASS: mate=%@ (%.0fms), tactic=%@ (%.0fms), opening=%@ (%.0fms)",
                  mateMove, dt1 * 1000, capMove, dt2 * 1000, openMove, dt3 * 1000))
 }
+
+
+// MARK: - Test 10: chessduel/2 strict version check (v2 accepted, v1 rejected)
+func test10ProtocolVersioning() {
+    print("[Test 10] chessduel/2 strict protocol versioning & v1 rejection...")
+    assertTrue(ChessDuelWire.protocolVersion == "chessduel/2", "Expected protocolVersion chessduel/2")
+
+    // Valid chessduel/2 challenge encodes with proto=chessduel/2 and decodes cleanly
+    let ch = ChessDuelWire.Message.challenge(gameId: "v2-1", hostColor: "white", fen: ChessState().fen,
+                                             timeControl: "2s/move", sentMs: ChessDuelWire.nowMs(), turnTimeoutMs: 2000)
+    guard let enc = ChessDuelWire.encode(ch) else {
+        assertTrue(false, "Failed to encode chessduel/2 challenge")
+        return
+    }
+    assertTrue(enc.contains("\"proto\":\"chessduel/2\""), "Encoded challenge missing chessduel/2: \(enc)")
+    guard case .ok(.challenge) = ChessDuelWire.decodeDetailed(enc) else {
+        assertTrue(false, "Failed to decode valid chessduel/2 challenge")
+        return
+    }
+
+    // Legacy chessduel/1 frame MUST be strictly rejected with .protocolMismatch
+    let v1Json = #"{"proto":"chessduel/1","game_id":"legacy-9","type":"challenge","host_color":"white"}"#
+    assertTrue(ChessDuelWire.decode(v1Json) == nil, "decode() must reject chessduel/1")
+    guard case let .protocolMismatch(received, gid) = ChessDuelWire.decodeDetailed(v1Json) else {
+        assertTrue(false, "Expected .protocolMismatch for chessduel/1")
+        return
+    }
+    assertTrue(received == "chessduel/1" && gid == "legacy-9", "Mismatch metadata wrong: \(received), \(gid)")
+
+    // proto_error wire round-trip
+    let pe = ChessDuelWire.Message.protoError(gameId: "legacy-9", expectedProto: "chessduel/2",
+                                              receivedProto: "chessduel/1",
+                                              errorMsg: "Protocol mismatch: peer uses chessduel/1 — both sides must upgrade to chessduel/2")
+    guard let peEnc = ChessDuelWire.encode(pe),
+          case let .ok(.protoError(pgid, pexp, prec, pmsg)) = ChessDuelWire.decodeDetailed(peEnc) else {
+        assertTrue(false, "proto_error encode/decode failed")
+        return
+    }
+    assertTrue(pgid == "legacy-9" && pexp == "chessduel/2" && prec == "chessduel/1" && pmsg.contains("chessduel/2"),
+               "proto_error fields mismatch")
+    print("  PASS: chessduel/2 accepted, chessduel/1 strictly rejected with protocolMismatch + proto_error.")
+}
+
+// MARK: - Test 11: 2.0s turn timeout (lose-turn pass + FEN sync + timeout-in-check instant loss)
+@MainActor
+func test11TurnTimeoutRulesAndPeerSync() {
+    print("[Test 11] 2.0s turn timeout (normal pass, 2-peer FEN sync, timeout-in-check loss)...")
+
+    // 1) Normal pass clears en passant, flips side, increments halfmove/fullmove
+    var board = ChessState()
+    assertTrue(board.apply(uci: "e2e4"), "e2e4 should be legal")
+    assertTrue(board.sideToMove == .black, "Should be Black to move")
+    assertTrue(board.fen.contains(" e3 "), "Expected e3 en passant square in FEN: \(board.fen)")
+    let passRes = board.applyTurnTimeout()
+    assertTrue(passRes == .passed, "Normal timeout should return .passed")
+    assertTrue(board.sideToMove == .white, "Side should flip back to White after Black timeout")
+    assertTrue(board.fen.contains(" - 1 2"), "Expected cleared ep, halfmove=1, fullmove=2: \(board.fen)")
+
+    // 2) Timeout while in check -> instant loss without leaving king in check
+    guard var checkBoard = ChessState(fen: "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1") else {
+        assertTrue(false, "Failed to load check FEN")
+        return
+    }
+    assertTrue(checkBoard.inCheck(.black), "Black should be in check")
+    assertTrue(checkBoard.applyTurnTimeout() == .inCheckLoss, "Timeout in check must return .inCheckLoss")
+    assertTrue(checkBoard.sideToMove == .black, "Board must not flip side on in-check loss")
+
+    // 3) Live 2-peer shortMSG timeout pass + FEN sync + GUI banner feedback
+    guard let relayURL = ProcessInfo.processInfo.environment["SHORTMSG_TEST_RELAY"], !relayURL.isEmpty else {
+        assertTrue(false, "SHORTMSG_TEST_RELAY env var not set")
+        return
+    }
+    let suffix = String(UUID().uuidString.prefix(6))
+    let oppDir = FileManager.default.temporaryDirectory.appendingPathComponent("cd_to_opp_\(suffix)").path
+    defer { try? FileManager.default.removeItem(atPath: oppDir) }
+
+    func pump(_ seconds: TimeInterval, until cond: () -> Bool) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !cond() && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
+        }
+    }
+
+    let c = ChessDuelController()
+    c.autoRematch = false
+    c.myPlayerIsAI = false // Human on controller side so it doesn't auto-move before we test timeout
+    c.relayURL = relayURL
+    c.mode = .shortMsg
+    pump(10.0) { c.shortMsgReady }
+    assertTrue(c.shortMsgReady, "Controller shortMSG failed to open")
+
+    let opponent = ShortMsgChessTransport()
+    var oppReady = false
+    var oppQR = ""
+    var oppMD5 = ""
+    opponent.open(relayURL: relayURL, displayName: "TimeoutPeer", identityDir: oppDir) { res in
+        if case let .success(info) = res { oppReady = true; oppQR = info.qrJSON; oppMD5 = info.md5 }
+    }
+    pump(10.0) { oppReady }
+    assertTrue(oppReady, "TimeoutPeer failed to open")
+
+    var paired = false
+    c.importFriendQRText(oppQR) { if case .success = $0 { paired = true } }
+    var oppPaired = false
+    opponent.addContactQR(c.myQRJSON) { if case .success = $0 { oppPaired = true } }
+    pump(10.0) { paired && oppPaired }
+    assertTrue(paired && oppPaired, "Pairing failed in Test 11")
+
+    var oppBoard = ChessState()
+    var oppSawTimeout = false
+    var oppTimeoutFen = ""
+    var oppSawSync = false
+
+    opponent.onMessage = { sender, _, msg in
+        switch msg {
+        case let .challenge(gid, hostColor, _, _, remoteSentMs, _):
+            let t1 = ChessDuelWire.nowMs()
+            oppBoard = ChessState()
+            let hostIsWhite = hostColor != "black"
+            let w = hostIsWhite ? sender : oppMD5
+            let b = hostIsWhite ? oppMD5 : sender
+            opponent.send(.accept(gameId: gid, white: w, black: b, t0: remoteSentMs, t1: t1, t2: ChessDuelWire.nowMs()), toMD5: sender)
+        case let .sync(gid, t0):
+            oppSawSync = true
+            let t1 = ChessDuelWire.nowMs()
+            opponent.send(.syncAck(gameId: gid, t0: t0, t1: t1, t2: ChessDuelWire.nowMs()), toMD5: sender)
+        case let .timeout(_, _, _, inCheck, fen, _, _):
+            assertTrue(!inCheck, "Expected normal pass timeout, not inCheckForfeit")
+            assertTrue(oppBoard.applyTurnTimeout() == .passed, "Opponent board failed to apply timeout pass")
+            oppTimeoutFen = fen
+            oppSawTimeout = true
+        default:
+            break
+        }
+    }
+    opponent.startPolling(waitSec: 0.2)
+
+    c.hostShortMsgMatch(asColor: .white)
+    pump(10.0) { c.networkInMatch }
+    assertTrue(c.networkInMatch && c.myNetworkColor == .white, "Test 11 match did not start")
+
+    // Trigger local timeout on White's turn -> White loses turn, opponent gets timeout msg, boards stay FEN-synced
+    c.triggerLocalTurnTimeoutNow()
+    pump(8.0) { oppSawTimeout }
+    assertTrue(oppSawTimeout, "Opponent did not receive timeout message")
+    assertTrue(c.state.sideToMove == .black, "Controller should now be Black's turn after White lost turn")
+    assertTrue(c.turnBannerText.contains("lost your turn"), "Expected lost-turn GUI banner, got: \(c.turnBannerText)")
+    assertTrue(c.moveLog.last == "(timeout)", "Expected (timeout) in moveLog")
+    assertTrue(ChessDuelWire.fenCoreEqual(c.state.fen, oppBoard.fen) && ChessDuelWire.fenCoreEqual(c.state.fen, oppTimeoutFen),
+               "Boards diverged after timeout: \(c.state.fen) vs \(oppBoard.fen)")
+
+    // Now opponent sends a timeout back -> controller shows opponent-timed-out banner and it's White's turn again
+    assertTrue(oppBoard.applyTurnTimeout() == .passed, "Opponent pass failed")
+    opponent.send(.timeout(gameId: c.currentGameId, ply: oppBoard.ply, timedOutSide: "black",
+                           inCheckForfeit: false, fen: oppBoard.fen, sentMs: ChessDuelWire.nowMs(), elapsedMs: 2000),
+                  toMD5: c.myMD5)
+    pump(8.0) { c.state.sideToMove == .white && c.moveLog.count >= 2 }
+    assertTrue(c.state.sideToMove == .white, "Controller did not regain turn after opponent timeout")
+    assertTrue(c.turnBannerText.contains("Opponent timed out"), "Expected opponent-timeout banner, got: \(c.turnBannerText)")
+    assertTrue(ChessDuelWire.fenCoreEqual(c.state.fen, oppBoard.fen), "Boards diverged after opponent timeout")
+
+    // Verify NTP clock sync populated from challenge/accept handshake
+    assertTrue(c.clockSynced, "Expected clockSynced == true after chessduel/2 handshake")
+    assertTrue(c.protocolStatusBadge.contains("chessduel/2 · synced"), "Unexpected badge: \(c.protocolStatusBadge)")
+    _ = oppSawSync
+
+    opponent.close()
+    c.mode = .local
+    print("  PASS: Normal pass, 2-peer timeout sync + GUI banners, timeout-in-check instant loss, and handshake clock sync (\(c.clockRttMs)ms RTT).")
+}
+
+// MARK: - Test 12: NTP-style clock sync math & wire round-trip
+func test12ClockSync() {
+    print("[Test 12] NTP-style clock synchronization math & sync/sync_ack round-trip...")
+    // Remote clock is +500ms ahead of local, 10ms one-way delay (20ms RTT), 2ms peer processing
+    let res = ChessDuelWire.computeClockSync(t0: 1000, t1: 1510, t2: 1512, t3: 1022)
+    assertTrue(res.rttMs == 20, "Expected rttMs=20, got \(res.rttMs)")
+    assertTrue(res.offsetMs == 500, "Expected offsetMs=500, got \(res.offsetMs)")
+
+    // Negative skew: remote clock is -300ms behind local, 8ms one-way delay (16ms RTT), 4ms processing
+    let res2 = ChessDuelWire.computeClockSync(t0: 2000, t1: 1708, t2: 1712, t3: 2020)
+    assertTrue(res2.rttMs == 16, "Expected rttMs=16, got \(res2.rttMs)")
+    assertTrue(res2.offsetMs == -300, "Expected offsetMs=-300, got \(res2.offsetMs)")
+
+    // Wire encode/decode for sync and sync_ack
+    let s = ChessDuelWire.Message.sync(gameId: "sync-1", t0: 1798000123456)
+    guard let sEnc = ChessDuelWire.encode(s),
+          case let .ok(.sync(sgid, st0)) = ChessDuelWire.decodeDetailed(sEnc) else {
+        assertTrue(false, "sync encode/decode failed")
+        return
+    }
+    assertTrue(sgid == "sync-1" && st0 == 1798000123456, "sync fields mismatch")
+
+    let a = ChessDuelWire.Message.syncAck(gameId: "sync-1", t0: 1798000123456, t1: 1798000123966, t2: 1798000123968)
+    guard let aEnc = ChessDuelWire.encode(a),
+          case let .ok(.syncAck(agid, at0, at1, at2)) = ChessDuelWire.decodeDetailed(aEnc) else {
+        assertTrue(false, "sync_ack encode/decode failed")
+        return
+    }
+    assertTrue(agid == "sync-1" && at0 == 1798000123456 && at1 == 1798000123966 && at2 == 1798000123968, "sync_ack fields mismatch")
+    print("  PASS: NTP clock sync math (positive/negative skew) and sync/sync_ack wire round-trip.")
+}
+
 
 @main
 struct ChessDuelTestRunner {
@@ -539,10 +742,13 @@ struct ChessDuelTestRunner {
         MainActor.assumeIsolated {
             test6DefaultsAndRestart()
             test8ControllerFallbackAndPeerRestart()
+            test11TurnTimeoutRulesAndPeerSync()
         }
         test7FallbackPolicy()
         test9AlphaBetaSearch(weights: loadedWeights)
-        print("ALL 9 CHESS DUEL TESTS PASSED!")
+        test10ProtocolVersioning()
+        test12ClockSync()
+        print("ALL 12 CHESS DUEL TESTS PASSED!")
     }
 }
 

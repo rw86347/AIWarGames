@@ -8,13 +8,25 @@ import UniformTypeIdentifiers
 // lets the players exchange shortMSG QR codes when a peer mode needs it,
 // and enters the board with "Begin Match".
 
+enum SideChoice: String, CaseIterable, Identifiable {
+    case coinToss, white, black
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .coinToss: return "Coin Toss"
+        case .white: return "White"
+        case .black: return "Black"
+        }
+    }
+}
+
 struct SetupSplashView: View {
     @ObservedObject var controller: ChessDuelController
 
     @State private var qrInputText: String = ""
     @State private var qrBanner: String = ""
     @State private var qrError: Bool = false
-    @State private var bonjourColor: ChessSide = .white
+    @State private var bonjourColorChoice: SideChoice = .coinToss
 
     var body: some View {
         VStack(spacing: 14) {
@@ -75,11 +87,17 @@ struct SetupSplashView: View {
                 Text("Chess Duel")
                     .font(.system(size: 30, weight: .bold, design: .serif))
                     .foregroundColor(.white)
-                Text("Match Setup - choose who is playing and how")
+                Text("Match Setup - choose who is playing and how · 2.0s turn clock")
                     .font(.system(size: 13))
                     .foregroundColor(.white.opacity(0.8))
             }
             Spacer()
+            Text(controller.protocolStatusBadge)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(0.18)))
+                .foregroundColor(.white)
         }
     }
 
@@ -116,11 +134,11 @@ struct SetupSplashView: View {
                 Divider()
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(peerReady ? Color.green : Color.orange)
+                        .fill(controller.protocolAlertMessage != nil ? Color.red : (peerReady ? Color.green : Color.orange))
                         .frame(width: 8, height: 8)
-                    Text(peerStatusLine)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
+                    Text(controller.protocolAlertMessage ?? peerStatusLine)
+                        .font(.system(size: 11, weight: controller.protocolAlertMessage != nil ? .semibold : .regular))
+                        .foregroundColor(controller.protocolAlertMessage != nil ? .red : .secondary)
                         .lineLimit(3)
                 }
             }
@@ -168,7 +186,7 @@ struct SetupSplashView: View {
     /// In peer modes the host's chosen color is only a preference until the match starts;
     /// shortMSG shows "me" as White by default.
     private var iAmWhiteInPeerPreview: Bool {
-        controller.mode == .shortMsg ? true : bonjourColor == .white
+        controller.mode == .shortMsg ? true : bonjourColorChoice != .black
     }
 
     private var whiteWho: String {
@@ -321,19 +339,25 @@ struct SetupSplashView: View {
             HStack(spacing: 10) {
                 Text("Play as:")
                     .font(.system(size: 13, weight: .medium))
-                Picker("", selection: $bonjourColor) {
-                    Text("White").tag(ChessSide.white)
-                    Text("Black").tag(ChessSide.black)
+                Picker("", selection: $bonjourColorChoice) {
+                    ForEach(SideChoice.allCases) { c in
+                        Text(c.label).tag(c)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 160)
-                Button("Find Match") { controller.findMatch(asColor: bonjourColor) }
+                .frame(width: 220)
+                Button("Find Match") { findBonjourMatch() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                 Toggle("Fallback to shortMSG", isOn: $controller.autoFallbackToShortMsg)
                     .toggleStyle(.checkbox)
                     .font(.system(size: 11))
+            }
+
+            if !controller.coinTossNote.isEmpty {
+                Text(controller.coinTossNote)
+                    .font(.system(size: 11, weight: .semibold))
             }
 
             if controller.bonjourPeers.isEmpty {
@@ -346,7 +370,9 @@ struct SetupSplashView: View {
                         Image(systemName: "desktopcomputer").foregroundColor(.accentColor)
                         Text(peer.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                         Spacer()
-                        Button("Play \(bonjourColor.label)") { controller.challengeBonjourPeer(peer, asColor: bonjourColor) }
+                        Button(bonjourColorChoice == .coinToss ? "Play (Coin Toss)" : "Play \(bonjourColorChoice.label)") {
+                            challengeBonjour(peer)
+                        }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
                     }
@@ -401,6 +427,21 @@ struct SetupSplashView: View {
                     .controlSize(.small)
                 Spacer()
             }
+            Button {
+                controller.hostShortMsgMatchByCoinToss()
+            } label: {
+                Label("Host (Coin Toss)", systemImage: "circle.lefthalf.filled")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(controller.selectedFriend == nil)
+            .help("Randomly pick White or Black, then host")
+
+            if !controller.coinTossNote.isEmpty {
+                Text(controller.coinTossNote)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+
             Text(controller.shortMsgStatus)
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
@@ -550,6 +591,22 @@ struct SetupSplashView: View {
         }
     }
 
+    private func findBonjourMatch() {
+        switch bonjourColorChoice {
+        case .coinToss: controller.findMatchByCoinToss()
+        case .white: controller.coinTossNote = ""; controller.findMatch(asColor: .white)
+        case .black: controller.coinTossNote = ""; controller.findMatch(asColor: .black)
+        }
+    }
+
+    private func challengeBonjour(_ peer: BonjourPeer) {
+        switch bonjourColorChoice {
+        case .coinToss: controller.challengeBonjourPeerByCoinToss(peer)
+        case .white: controller.coinTossNote = ""; controller.challengeBonjourPeer(peer, asColor: .white)
+        case .black: controller.coinTossNote = ""; controller.challengeBonjourPeer(peer, asColor: .black)
+        }
+    }
+
     // MARK: Footer
 
     private var footer: some View {
@@ -558,36 +615,34 @@ struct SetupSplashView: View {
                 .font(.system(size: 12))
                 .foregroundColor(.white.opacity(0.85))
             Spacer()
-            if controller.mode != .local {
-                Button { controller.beginMatchFromSetup() } label: {
-                    Text("Open Board")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Self.cream)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
-                        .overlay(Capsule().stroke(Self.cream.opacity(0.7), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .help("Go to the board and finish connecting there")
-            }
+            // Peer modes: the board opens automatically when a peer match starts.
+            // "Begin Match" only enters the board for This Mac, so it never drops the
+            // player onto an idle board where nobody moves.
             Button {
                 controller.beginMatchFromSetup()
             } label: {
-                Label("Begin Match", systemImage: "play.fill")
+                Label(beginLabel, systemImage: controller.mode == .local ? "play.fill" : "hourglass")
                     .font(.system(size: 14, weight: .semibold))
                     .padding(.horizontal, 10)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+            .disabled(controller.mode != .local)
+            .help(controller.mode == .local
+                  ? "Start the game on this Mac"
+                  : "The board opens automatically when the peer match starts")
         }
+    }
+
+    private var beginLabel: String {
+        controller.mode == .local ? "Begin Match" : "Waiting for opponent…"
     }
 
     private var footerHint: String {
         switch controller.mode {
         case .local: return "\(matchupTitle) · on this Mac"
-        case .bonjour: return "The board opens automatically when the peer match starts."
+        case .bonjour: return "Use Find Match or Play on a nearby Mac; the board opens automatically when the match starts."
         case .shortMsg: return "Host or Join after pairing; the board opens automatically when the match starts."
         }
     }

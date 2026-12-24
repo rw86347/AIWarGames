@@ -1,6 +1,6 @@
-# Chess Duel Protocol (`chessduel/1`)
+# Chess Duel Protocol (`chessduel/2`)
 
-`chessduel/1` is a lightweight JSON-over-shortMSG protocol for playing verified chess matches between two players or two AIs (in C, Python, or any language) over Rodger Wilson's `shortMessage` relay.
+`chessduel/2` is a lightweight JSON-over-shortMSG protocol for playing verified chess matches between two players or two AIs (in C, Python, or any language) over Rodger Wilson's `shortMessage` relay.
 
 ---
 
@@ -19,7 +19,7 @@ Every player has a local `shortMessage` identity folder containing `identity.jso
   - `GET /d/<mb16>/<mb12>.bin?wait=<seconds>` — long-poll mailbox (`h = sha256("mb:" + md5)`), returns JSON array of blob paths
   - `GET /d/<hex16>/<hex12>.bin` — download encrypted blob
   - `DELETE /d/<hex16>/<hex12>.bin` — delete collected blob
-- **Coexistence with normal chat**: Any incoming shortMSG text that is not a JSON object with `"proto": "chessduel/1"` is silently ignored by the chess session, so you can share an inbox without interfering with other messages.
+- **Coexistence with normal chat**: Any incoming shortMSG text that is not a JSON object with `"proto": "chessduel/2"` is silently ignored by the chess session, so you can share an inbox without interfering with other messages.
 
 ---
 
@@ -29,7 +29,7 @@ Every chess message is a UTF-8 JSON object sent as the `text` of a 1:1 shortMSG 
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "g-20261223-a1b2c3",
   "type": "<message_type>",
   ...
@@ -38,7 +38,7 @@ Every chess message is a UTF-8 JSON object sent as the `text` of a 1:1 shortMSG 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `proto` | string | Yes | Always `"chessduel/1"` |
+| `proto` | string | Yes | Always `"chessduel/2"` |
 | `game_id` | string | Yes | Unique match identifier (alphanumeric/dash/underscore, max 63 chars) |
 | `type` | string | Yes | One of: `challenge`, `accept`, `move`, `gameover`, `resign`, `rematch` |
 
@@ -51,7 +51,7 @@ Sent by the challenger to start a new game.
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "challenge",
   "host_color": "white",
@@ -69,7 +69,7 @@ Confirms the match and locks in which `md5` plays White and which plays Black.
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "accept",
   "white": "<white_player_md5>",
@@ -82,7 +82,7 @@ Sent after applying a legal move to the local board.
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "move",
   "ply": 1,
@@ -105,7 +105,7 @@ Announces the end of the game.
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "gameover",
   "result": "1-0",
@@ -129,7 +129,7 @@ Voluntarily concedes the game. The opponent wins (`"0-1"` if White resigned, `"1
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "resign"
 }
@@ -140,7 +140,7 @@ Requests a follow-up game with a new `game_id`.
 
 ```json
 {
-  "proto": "chessduel/1",
+  "proto": "chessduel/2",
   "game_id": "match-001",
   "type": "rematch",
   "new_game_id": "match-002",
@@ -165,3 +165,48 @@ Both the C (`c/chess_rules.c`) and Python (`python/chess_duel/rules.py`) impleme
   - 50-move rule (`halfmove_clock >= 100`, `1/2-1/2`)
   - Insufficient material (K vs K, K+B vs K, K+N vs K, K+B vs K+B on same-colored squares) (`1/2-1/2`)
   - Threefold repetition (same board + side + castling + en passant seen 3 times) (`1/2-1/2`)
+
+
+---
+
+## 5. Protocol v2 Additions (`chessduel/2`)
+
+### Strict Version Checking & `proto_error`
+- Every frame carries `"proto": "chessduel/2"`.
+- Any peer sending `"chessduel/1"` (or any other version) is strictly rejected (`CHESS_DUEL_DECODE_PROTO_MISMATCH`), and the receiver replies with:
+```json
+{
+  "proto": "chessduel/2",
+  "game_id": "match-001",
+  "type": "proto_error",
+  "expected_proto": "chessduel/2",
+  "received_proto": "chessduel/1",
+  "error": "Protocol mismatch: peer uses chessduel/1 — both sides must upgrade to chessduel/2"
+}
+```
+
+### 2.0-Second Turn Timeout (`timeout`)
+Sent when the active side's 2.0s per-move clock expires:
+```json
+{
+  "proto": "chessduel/2",
+  "game_id": "match-001",
+  "type": "timeout",
+  "ply": 2,
+  "timed_out_side": "black",
+  "in_check_forfeit": false,
+  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2",
+  "sent_ms": 1798000000123,
+  "elapsed_ms": 2000
+}
+```
+- If `in_check_forfeit` is `false`: the timed-out side loses its turn (side flips, en passant cleared, halfmove/ply incremented, fullmove incremented if Black timed out).
+- If `in_check_forfeit` is `true`: the timed-out side was in check and loses immediately (`gameover` with `"reason": "timeout_in_check"`).
+
+### NTP-Style Clock Sync (`sync` / `sync_ack` + Handshake Timestamps)
+- `challenge` includes `turn_timeout_ms` (`2000`) and `sent_ms` (`t0`).
+- `accept` echoes `t0` and adds `t1` (receive ms) and `t2` (reply ms).
+- Standalone `sync` (`{"type":"sync","t0":...}`) and `sync_ack` (`{"type":"sync_ack","t0":...,"t1":...,"t2":...}`) allow both peers to compute:
+  - `rtt_ms = max(0, (t3 - t0) - (t2 - t1))`
+  - `clock_offset_ms = ((t1 - t0) + (t2 - t3)) / 2`
+- `move` frames include `sent_ms` and `turn_deadline_ms` so both GUIs keep their 2.0s countdowns aligned regardless of system-clock skew.

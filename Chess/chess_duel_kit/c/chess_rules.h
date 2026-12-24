@@ -123,6 +123,21 @@ int chess_parse_uci(ChessBoard *b, const char *uci, ChessMove *out);
 /* Apply a UCI move if legal. Returns 0 on success, -1 if illegal. */
 int chess_apply_uci(ChessBoard *b, const char *uci);
 
+/* Turn timeout (lose-your-turn) result codes. */
+enum {
+    CHESS_PASS_OK = 0,               /* Turn forfeited; side flipped */
+    CHESS_PASS_IN_CHECK_LOSS = 1,    /* Side to move is in check -> instant loss */
+    CHESS_PASS_INVALID = -1          /* Invalid board pointer */
+};
+
+/* Apply a turn timeout (lose-your-turn pass) for b->side.
+ * If b->side is currently in check, passing is illegal: board is unchanged and
+ * CHESS_PASS_IN_CHECK_LOSS (1) is returned so both sides end the game cleanly.
+ * Otherwise flips b->side, clears b->ep, increments b->halfmove and b->ply
+ * (and b->fullmove if Black lost its turn), records history hash, and returns
+ * CHESS_PASS_OK (0). */
+int chess_apply_turn_timeout(ChessBoard *b);
+
 /* Game status & result helpers. */
 int chess_is_insufficient_material(const ChessBoard *b);
 int chess_is_threefold(const ChessBoard *b);

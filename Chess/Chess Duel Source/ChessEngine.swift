@@ -149,9 +149,20 @@ struct ChessState {
         return legalUCIs().contains { $0.hasPrefix(prefix) && $0.count == 5 }
     }
 
+    enum TurnTimeoutResult: Int32 {
+        case passed = 0
+        case inCheckLoss = 1
+        case invalid = -1
+    }
+
     mutating func apply(uci: String) -> Bool {
         let rc = uci.withCString { cd_board_apply_uci(&board, $0) }
         return rc == 0
+    }
+
+    mutating func applyTurnTimeout() -> TurnTimeoutResult {
+        let rc = cd_board_apply_turn_timeout(&board)
+        return TurnTimeoutResult(rawValue: rc) ?? .invalid
     }
 
     static func squareName(_ sq: Int) -> String {
@@ -214,22 +225,40 @@ final class ChessWeights: @unchecked Sendable {
     }
 }
 
-/* Wrapper around unmodified chess_duel_encode / chess_duel_decode / chess_duel_fen_core_equal */
+/* Wrapper around chess_duel_encode / chess_duel_decode / chess_duel_fen_core_equal (chessduel/2) */
 struct ChessDuelWire {
+    static let protocolVersion: String = CHESS_DUEL_PROTO
+    static let turnTimeoutMs: Int = Int(CHESS_DUEL_TURN_TIMEOUT_MS)
+    static let turnTimeoutSeconds: TimeInterval = Double(CHESS_DUEL_TURN_TIMEOUT_MS) / 1000.0
+
+    static func nowMs() -> Int64 {
+        chess_duel_now_ms()
+    }
+
+    static func computeClockSync(t0: Int64, t1: Int64, t2: Int64, t3: Int64) -> (rttMs: Int64, offsetMs: Int64) {
+        var rtt: Int64 = 0
+        var offset: Int64 = 0
+        chess_duel_compute_clock_sync(t0, t1, t2, t3, &rtt, &offset)
+        return (rtt, offset)
+    }
+
     enum Message {
-        case challenge(gameId: String, hostColor: String, fen: String, timeControl: String)
-        case accept(gameId: String, white: String, black: String)
-        case move(gameId: String, ply: Int, uci: String, fen: String)
+        case challenge(gameId: String, hostColor: String, fen: String, timeControl: String, sentMs: Int64 = 0, turnTimeoutMs: Int = Int(CHESS_DUEL_TURN_TIMEOUT_MS))
+        case accept(gameId: String, white: String, black: String, t0: Int64 = 0, t1: Int64 = 0, t2: Int64 = 0)
+        case move(gameId: String, ply: Int, uci: String, fen: String, sentMs: Int64 = 0, turnDeadlineMs: Int64 = 0)
+        case timeout(gameId: String, ply: Int, timedOutSide: String, inCheckForfeit: Bool, fen: String, sentMs: Int64 = 0, elapsedMs: Int = Int(CHESS_DUEL_TURN_TIMEOUT_MS))
+        case sync(gameId: String, t0: Int64)
+        case syncAck(gameId: String, t0: Int64, t1: Int64, t2: Int64)
+        case protoError(gameId: String, expectedProto: String, receivedProto: String, errorMsg: String)
         case gameover(gameId: String, result: String, reason: String)
         case resign(gameId: String)
         case rematch(gameId: String, newGameId: String, swapColors: Bool)
     }
 
-    private static func copyStr(_ str: String, into tuple: inout (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)) {
-        withUnsafeMutableBytes(of: &tuple) { dst in
-            dst.initializeMemory(as: UInt8.self, repeating: 0)
-            str.utf8.prefix(dst.count - 1).enumerated().forEach { dst[$0.offset] = $0.element }
-        }
+    enum DecodeResult {
+        case ok(Message)
+        case protocolMismatch(receivedProto: String, gameId: String)
+        case invalid
     }
 
     private static func writeCString<T>(_ str: String, into field: inout T) {
@@ -252,23 +281,55 @@ struct ChessDuelWire {
     static func encode(_ message: Message) -> String? {
         var msg = ChessDuelMsg()
         switch message {
-        case let .challenge(gameId, hostColor, fen, timeControl):
+        case let .challenge(gameId, hostColor, fen, timeControl, sentMs, turnTimeoutMs):
             msg.type = CD_MSG_CHALLENGE
             writeCString(gameId, into: &msg.game_id)
             writeCString(hostColor, into: &msg.host_color)
             writeCString(fen, into: &msg.fen)
             writeCString(timeControl, into: &msg.time_control)
-        case let .accept(gameId, white, black):
+            msg.sent_ms = sentMs
+            msg.turn_timeout_ms = Int32(turnTimeoutMs)
+        case let .accept(gameId, white, black, t0, t1, t2):
             msg.type = CD_MSG_ACCEPT
             writeCString(gameId, into: &msg.game_id)
             writeCString(white, into: &msg.white)
             writeCString(black, into: &msg.black)
-        case let .move(gameId, ply, uci, fen):
+            msg.t0 = t0
+            msg.t1 = t1
+            msg.t2 = t2
+        case let .move(gameId, ply, uci, fen, sentMs, turnDeadlineMs):
             msg.type = CD_MSG_MOVE
             writeCString(gameId, into: &msg.game_id)
             msg.ply = Int32(ply)
             writeCString(uci, into: &msg.uci)
             writeCString(fen, into: &msg.fen)
+            msg.sent_ms = sentMs
+            msg.turn_deadline_ms = turnDeadlineMs
+        case let .timeout(gameId, ply, timedOutSide, inCheckForfeit, fen, sentMs, elapsedMs):
+            msg.type = CD_MSG_TIMEOUT
+            writeCString(gameId, into: &msg.game_id)
+            msg.ply = Int32(ply)
+            writeCString(timedOutSide, into: &msg.timed_out_side)
+            msg.in_check_forfeit = inCheckForfeit ? 1 : 0
+            writeCString(fen, into: &msg.fen)
+            msg.sent_ms = sentMs
+            msg.elapsed_ms = Int32(elapsedMs)
+        case let .sync(gameId, t0):
+            msg.type = CD_MSG_SYNC
+            writeCString(gameId, into: &msg.game_id)
+            msg.t0 = t0
+        case let .syncAck(gameId, t0, t1, t2):
+            msg.type = CD_MSG_SYNC_ACK
+            writeCString(gameId, into: &msg.game_id)
+            msg.t0 = t0
+            msg.t1 = t1
+            msg.t2 = t2
+        case let .protoError(gameId, expectedProto, receivedProto, errorMsg):
+            msg.type = CD_MSG_PROTO_ERROR
+            writeCString(gameId, into: &msg.game_id)
+            writeCString(expectedProto, into: &msg.expected_proto)
+            writeCString(receivedProto, into: &msg.received_proto)
+            writeCString(errorMsg, into: &msg.error_msg)
         case let .gameover(gameId, result, reason):
             msg.type = CD_MSG_GAMEOVER
             writeCString(gameId, into: &msg.game_id)
@@ -289,49 +350,87 @@ struct ChessDuelWire {
         return String(cString: buf)
     }
 
-    static func decode(_ json: String) -> Message? {
+    static func decodeDetailed(_ json: String) -> DecodeResult {
         var msg = ChessDuelMsg()
         let rc = json.withCString { chess_duel_decode($0, &msg) }
-        guard rc == 0 else { return nil }
+        if rc == CHESS_DUEL_DECODE_PROTO_MISMATCH {
+            return .protocolMismatch(receivedProto: readCString(msg.proto), gameId: readCString(msg.game_id))
+        }
+        guard rc == CHESS_DUEL_DECODE_OK else { return .invalid }
         let gameId = readCString(msg.game_id)
         switch msg.type {
         case CD_MSG_CHALLENGE:
-            return .challenge(
+            return .ok(.challenge(
                 gameId: gameId,
                 hostColor: readCString(msg.host_color),
                 fen: readCString(msg.fen),
-                timeControl: readCString(msg.time_control)
-            )
+                timeControl: readCString(msg.time_control),
+                sentMs: msg.sent_ms,
+                turnTimeoutMs: Int(msg.turn_timeout_ms)
+            ))
         case CD_MSG_ACCEPT:
-            return .accept(
+            return .ok(.accept(
                 gameId: gameId,
                 white: readCString(msg.white),
-                black: readCString(msg.black)
-            )
+                black: readCString(msg.black),
+                t0: msg.t0,
+                t1: msg.t1,
+                t2: msg.t2
+            ))
         case CD_MSG_MOVE:
-            return .move(
+            return .ok(.move(
                 gameId: gameId,
                 ply: Int(msg.ply),
                 uci: readCString(msg.uci),
-                fen: readCString(msg.fen)
-            )
+                fen: readCString(msg.fen),
+                sentMs: msg.sent_ms,
+                turnDeadlineMs: msg.turn_deadline_ms
+            ))
+        case CD_MSG_TIMEOUT:
+            return .ok(.timeout(
+                gameId: gameId,
+                ply: Int(msg.ply),
+                timedOutSide: readCString(msg.timed_out_side),
+                inCheckForfeit: msg.in_check_forfeit != 0,
+                fen: readCString(msg.fen),
+                sentMs: msg.sent_ms,
+                elapsedMs: Int(msg.elapsed_ms)
+            ))
+        case CD_MSG_SYNC:
+            return .ok(.sync(gameId: gameId, t0: msg.t0))
+        case CD_MSG_SYNC_ACK:
+            return .ok(.syncAck(gameId: gameId, t0: msg.t0, t1: msg.t1, t2: msg.t2))
+        case CD_MSG_PROTO_ERROR:
+            return .ok(.protoError(
+                gameId: gameId,
+                expectedProto: readCString(msg.expected_proto),
+                receivedProto: readCString(msg.received_proto),
+                errorMsg: readCString(msg.error_msg)
+            ))
         case CD_MSG_GAMEOVER:
-            return .gameover(
+            return .ok(.gameover(
                 gameId: gameId,
                 result: readCString(msg.result),
                 reason: readCString(msg.reason)
-            )
+            ))
         case CD_MSG_RESIGN:
-            return .resign(gameId: gameId)
+            return .ok(.resign(gameId: gameId))
         case CD_MSG_REMATCH:
-            return .rematch(
+            return .ok(.rematch(
                 gameId: gameId,
                 newGameId: readCString(msg.new_game_id),
                 swapColors: msg.swap_colors != 0
-            )
+            ))
         default:
-            return nil
+            return .invalid
         }
+    }
+
+    static func decode(_ json: String) -> Message? {
+        if case let .ok(msg) = decodeDetailed(json) {
+            return msg
+        }
+        return nil
     }
 
     static func fenCoreEqual(_ a: String, _ b: String) -> Bool {
@@ -342,4 +441,3 @@ struct ChessDuelWire {
         }
     }
 }
-
