@@ -4,7 +4,13 @@ import UniformTypeIdentifiers
 
 @main
 struct ChessDuelApp: App {
-    @StateObject private var controller = ChessDuelController()
+    @StateObject private var controller: ChessDuelController
+
+    init() {
+        // Always boot on the setup splash (who / how we are playing, QR exchange).
+        ChessDuelLaunch.startOnSetupScreen = true
+        _controller = StateObject(wrappedValue: ChessDuelController())
+    }
 
     var body: some Scene {
         WindowGroup("Chess Duel") {
@@ -19,6 +25,17 @@ struct ContentView: View {
     @ObservedObject var controller: ChessDuelController
 
     var body: some View {
+        Group {
+            if controller.showSetupScreen {
+                SetupSplashView(controller: controller)
+            } else {
+                boardScreen
+            }
+        }
+        .frame(width: 920, height: 600)
+    }
+
+    private var boardScreen: some View {
         HStack(spacing: 14) {
             // Left: Status bar + Chess Board
             VStack(spacing: 8) {
@@ -56,6 +73,11 @@ struct ContentView: View {
             .padding(.vertical, 12)
         }
         .background(Color(NSColor.windowBackgroundColor))
+        .overlay {
+            if controller.showGameOverPopup {
+                GameOverPopup(controller: controller)
+            }
+        }
         .sheet(isPresented: $controller.showQRSheet) {
             QRCodeSheet(controller: controller)
         }
@@ -99,6 +121,27 @@ struct ContentView: View {
             .help("Flip Board")
             .buttonStyle(.bordered)
             .controlSize(.small)
+
+            Button {
+                controller.undoMove()
+            } label: {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!controller.canUndo)
+            .help(controller.mode == .local
+                  ? "Undo: back to your previous turn (Human vs AI) or one move (Human vs Human)"
+                  : "Undo is only available for games on This Mac")
+
+            Button {
+                controller.returnToSetup()
+            } label: {
+                Label("Setup", systemImage: "person.2")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Back to Match Setup (who / how we are playing)")
 
             Button {
                 controller.newGame()

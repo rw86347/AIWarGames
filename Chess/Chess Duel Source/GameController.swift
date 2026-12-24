@@ -2,6 +2,12 @@ import AppKit
 import Foundation
 import SwiftUI
 
+/// Set by the app before the controller is created so the GUI boots on the setup splash.
+/// Tests construct the controller directly and keep the original auto-start behavior.
+enum ChessDuelLaunch {
+    static var startOnSetupScreen = false
+}
+
 enum PlayMode: String, CaseIterable, Identifiable {
     case local = "This Mac"
     case bonjour = "Bonjour"
@@ -60,6 +66,26 @@ enum FallbackPolicy {
 
 @MainActor
 final class ChessDuelController: ObservableObject {
+    // Boot splash / setup screen
+    @Published var showSetupScreen: Bool = ChessDuelLaunch.startOnSetupScreen
+
+    // Game Over popup (shown by the GUI app; OK restarts)
+    @Published var showGameOverPopup: Bool = false
+    @Published var gameOverHeadline: String = ""
+    @Published var gameOverDetail: String = ""
+
+    // Undo history (This Mac mode only): position before each move + score counters.
+    private struct UndoEntry {
+        let fen: String
+        let lastMove: (from: Int, to: Int)?
+        let logCount: Int
+        let whiteWins: Int
+        let draws: Int
+        let blackWins: Int
+        let gamesPlayed: Int
+    }
+    private var undoStack: [UndoEntry] = []
+
     // Mode
     @Published var mode: PlayMode = .local {
         didSet { handleModeChanged(from: oldValue, to: mode) }
@@ -358,6 +384,8 @@ final class ChessDuelController: ObservableObject {
 
     private func resetBoard(fen: String? = nil) {
         gameGeneration &+= 1
+        showGameOverPopup = false
+        undoStack.removeAll()
         aiThinking = false
         pendingPromotion = nil
         selectedSquare = nil
@@ -375,7 +403,10 @@ final class ChessDuelController: ObservableObject {
 
     private func submitLocalMove(_ uci: String) {
         guard !gameEnded else { return }
+        let undoEntry = UndoEntry(fen: state.fen, lastMove: lastMove, logCount: moveLog.count,
+                                  whiteWins: whiteWins, draws: draws, blackWins: blackWins, gamesPlayed: gamesPlayed)
         guard state.apply(uci: uci) else { return }
+        if mode == .local { undoStack.append(undoEntry) }
 
         if let pair = ChessState.uciSquares(uci) {
             lastMove = pair
@@ -424,7 +455,11 @@ final class ChessDuelController: ObservableObject {
 
         gamesPlayed += 1
 
-        if autoRematch {
+        if ChessDuelLaunch.startOnSetupScreen {
+            // GUI app: show the Game Over popup and wait for OK before restarting.
+            prepareGameOverPopup(result: result, reason: reason)
+            showGameOverPopup = true
+        } else if autoRematch {
             let gen = gameGeneration
             statusText += " - restarting…"
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -460,6 +495,7 @@ final class ChessDuelController: ObservableObject {
     // MARK: - AI Scheduling
 
     private func scheduleAIIfNeeded() {
+        guard !showSetupScreen else { return }   // hold play while the setup splash is showing
         guard isCurrentTurnAI, !aiThinking else { return }
         aiThinking = true
         let snapshot = state
@@ -861,6 +897,96 @@ final class ChessDuelController: ObservableObject {
         networkInMatch = true
         flipped = (myColor == .black)
         resetBoard(fen: fen)
+        scheduleAIIfNeeded()
+    }
+
+    // MARK: - Game Over Popup
+
+    private func prepareGameOverPopup(result: String, reason: String) {
+        let niceReason = reason.replacingOccurrences(of: "_", with: " ").capitalized
+        if mode == .local {
+            switch result {
+            case "1-0": gameOverHeadline = "White Wins"
+            case "0-1": gameOverHeadline = "Black Wins"
+            default: gameOverHeadline = "Draw"
+            }
+        } else {
+            let iWon = (result == "1-0" && myNetworkColor == .white) || (result == "0-1" && myNetworkColor == .black)
+            let iLost = (result == "0-1" && myNetworkColor == .white) || (result == "1-0" && myNetworkColor == .black)
+            gameOverHeadline = iWon ? "You Win" : (iLost ? "You Lose" : "Draw")
+        }
+        let score = result == "1-0" ? "1-0" : (result == "0-1" ? "0-1" : "1/2-1/2")
+        gameOverDetail = "\(niceReason.isEmpty ? "Game over" : niceReason) · \(score)"
+    }
+
+    /// OK on the Game Over popup: dismiss and restart cleanly (same as Restart / New Game).
+    func acknowledgeGameOverAndRestart() {
+        showGameOverPopup = false
+        newGame()
+    }
+
+    // MARK: - Setup Splash
+
+    /// Leave the setup splash and enter the board. This Mac starts a fresh game with the chosen players.
+    func beginMatchFromSetup() {
+        showSetupScreen = false
+        if mode == .local {
+            resetBoard()
+        }
+        scheduleAIIfNeeded()
+    }
+
+    /// Return to the setup splash (e.g. for a new match). Play is held until Begin Match.
+    func returnToSetup() {
+        gameGeneration &+= 1
+        showGameOverPopup = false
+        aiThinking = false
+        pendingPromotion = nil
+        selectedSquare = nil
+        legalTargets = []
+        showSetupScreen = true
+    }
+
+    // MARK: - Undo (This Mac only)
+
+    var canUndo: Bool {
+        mode == .local && !undoStack.isEmpty && !showSetupScreen
+    }
+
+    /// Human vs Human / AI vs AI: undo 1 ply.
+    /// Human vs AI: undo back to the human's previous turn (the AI reply plus the human move).
+    /// Remote / network play: disabled (moves are shared with the peer).
+    func undoMove() {
+        guard canUndo else { return }
+        gameGeneration &+= 1          // cancel any AI move still being computed / pending auto-rematch
+        aiThinking = false
+        pendingPromotion = nil
+        selectedSquare = nil
+        legalTargets = []
+
+        let humanVsAI = whiteIsAI != blackIsAI
+        let humanSide: ChessSide = whiteIsAI ? .black : .white
+
+        func restore(_ e: UndoEntry) {
+            if let restored = ChessState(fen: e.fen) { state = restored }
+            lastMove = e.lastMove
+            if e.logCount <= moveLog.count { moveLog.removeSubrange(e.logCount...) }
+            whiteWins = e.whiteWins
+            draws = e.draws
+            blackWins = e.blackWins
+            gamesPlayed = e.gamesPlayed
+            gameEnded = false
+            showGameOverPopup = false
+        }
+
+        restore(undoStack.removeLast())
+        if humanVsAI {
+            // Keep stepping back until it is the human's turn again.
+            while state.sideToMove != humanSide, let prev = undoStack.popLast() {
+                restore(prev)
+            }
+        }
+        updateStatusBanner()
         scheduleAIIfNeeded()
     }
 }

@@ -48,7 +48,7 @@ swiftc -target arm64-apple-macos13.0 \
     -O \
     -import-objc-header ChessDuelBridge.h \
     -I "$KIT_C" -I "$KIT_C/shortmessage" -I "$KIT_C/third_party" -I . \
-    ChessEngine.swift QRHelper.swift ChessPieces.swift Transports.swift GameController.swift App.swift \
+    ChessEngine.swift QRHelper.swift ChessPieces.swift Transports.swift GameController.swift SplashView.swift App.swift \
     "$OBJ_DIR/libchessduel_app.a" \
     -framework Security -framework CoreFoundation -framework Network -framework CoreImage -framework Vision -lm \
     -o "$APP/Contents/MacOS/ChessDuel"
