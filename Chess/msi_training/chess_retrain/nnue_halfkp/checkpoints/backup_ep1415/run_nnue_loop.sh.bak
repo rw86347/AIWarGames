@@ -1,0 +1,27 @@
+#!/bin/bash
+# MSI continuous HalfKP NNUE training loop (private; not for git).
+# Trains only when fresh Stockfish shards arrive so the 41MB HalfKP net
+# generalizes instead of overfitting on repeated epochs of the same shards.
+set -u
+cd "$(dirname "$0")"
+PY="$HOME/chess_retrain/.venv/bin/python"
+EPOCHS_PER_ROUND=6
+MIN_NEW_SHARDS=2
+LR="3e-4"
+count_shards() { find ../shards -maxdepth 1 -name 'shard_*.npz' | wc -l; }
+LAST=-1
+while true; do
+  CUR=$(count_shards)
+  if [ "$LAST" -ge 0 ] && [ $((CUR - LAST)) -lt "$MIN_NEW_SHARDS" ]; then
+    while [ $((CUR - LAST)) -lt "$MIN_NEW_SHARDS" ]; do
+      sleep 30
+      CUR=$(count_shards)
+    done
+  fi
+  echo "[loop] $(date '+%F %T') round start | shards=$CUR (prev=$LAST) | epochs=$EPOCHS_PER_ROUND lr=$LR"
+  "$PY" -u train_nnue.py --shards-dir ../shards --ckpt-dir ./checkpoints \
+    --epochs "$EPOCHS_PER_ROUND" --batch-size 8192 --lr "$LR" --device cuda || echo "[loop] train_nnue exited nonzero ($?)"
+  LAST=$CUR
+  echo "[loop] $(date '+%F %T') round end (waiting for +$MIN_NEW_SHARDS new shards)"
+  sleep 5
+done

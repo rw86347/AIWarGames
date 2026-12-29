@@ -1,0 +1,17 @@
+ 251944 Fri Dec 25 15:38:11 2026 tmux new-session -d -s chess_policy -n datagen nice -n 10 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50 >> gen_policy.log 2>&1
+ 251945 Fri Dec 25 15:38:11 2026 bash -c nice -n 10 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50 >> gen_policy.log 2>&1
+ 251949 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251981 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251982 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251983 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251984 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251985 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251986 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251987 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 251988 Fri Dec 25 15:38:11 2026 /home/rwilson/chess_retrain/.venv/bin/python -u gen_policy_data.py --workers 8 --shard-size 4096 --label-depth 12 --halfkp-ms 100 --dagger-ratio 0.50
+ 274105 Sat Dec 26 02:26:53 2026 bash -c cd /home/rwilson/chess_policy_net && nice -n 5 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4 >> policy_train.log 2>&1
+ 274107 Sat Dec 26 02:26:53 2026 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4
+ 368638 Mon Dec 28 04:47:06 2026 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4
+ 368639 Mon Dec 28 04:47:06 2026 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4
+ 368640 Mon Dec 28 04:47:06 2026 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4
+ 368641 Mon Dec 28 04:47:06 2026 /home/rwilson/chess_retrain/.venv/bin/python -u train_policy.py --batch-size 192 --grad-accum 2 --num-workers 4

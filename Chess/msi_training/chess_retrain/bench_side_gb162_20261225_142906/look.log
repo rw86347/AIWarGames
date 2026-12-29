@@ -1,0 +1,39 @@
+START lookahead 2026-12-25T14:30:55Z
+  [1/12] SF2000 Italian          NNUE=B -> win (checkmate, 36 plies, mat +1) t=9s
+  [2/12] SF2000 Ruy Lopez        NNUE=W -> draw (threefold_repetition, 73 plies, mat +4) t=29s
+  [3/12] SF2000 Italian          NNUE=W -> draw (threefold_repetition, 111 plies, mat +1) t=32s
+  [4/12] SF2000 Ruy Lopez        NNUE=B -> win (checkmate, 44 plies, mat +19) t=39s
+  [5/12] SF2000 Sicilian Najdorf NNUE=B -> draw (threefold_repetition, 190 plies, mat -5) t=86s
+  [6/12] SF2000 Sicilian Najdorf NNUE=W -> draw (ply cap, 240 plies, mat -1) t=97s
+  [7/12] SF2000 Sicilian Open    NNUE=W -> loss (checkmate, 104 plies, mat -10) t=113s
+  [8/12] SF2000 French           NNUE=W -> win (checkmate, 47 plies, mat +21) t=125s
+  [9/12] SF2000 Sicilian Open    NNUE=B -> loss (checkmate, 169 plies, mat -24) t=139s
+  [10/12] SF2000 Caro-Kann        NNUE=W -> win (checkmate, 67 plies, mat +14) t=157s
+  [11/12] SF2000 French           NNUE=B -> loss (checkmate, 157 plies, mat -7) t=167s
+  [12/12] SF2000 Caro-Kann        NNUE=B -> draw (threefold_repetition, 158 plies, mat -4) t=199s
+SUMMARY SF2000: +4 =5 -3 score=54.2% games=12 avg_depth=5.83 avg_nodes=21184 avg_nps=46581 avg_time=0.455s moves=639 elapsed=199s
+  [1/12] SF2200 French           NNUE=W -> win (checkmate, 69 plies, mat +11) t=18s
+  [2/12] SF2200 Caro-Kann        NNUE=W -> win (checkmate, 67 plies, mat +18) t=35s
+  [3/12] SF2200 Caro-Kann        NNUE=B -> loss (checkmate, 103 plies, mat -9) t=60s
+  [4/12] SF2200 French           NNUE=B -> draw (ply cap, 240 plies, mat -1) t=67s
+  [5/12] SF2200 QGD              NNUE=W -> loss (checkmate, 80 plies, mat -7) t=78s
+  [6/12] SF2200 QGD              NNUE=B -> win (checkmate, 86 plies, mat +13) t=89s
+  [7/12] SF2200 Slav             NNUE=W -> loss (checkmate, 112 plies, mat -11) t=106s
+  [8/12] SF2200 KID              NNUE=W -> loss (checkmate, 82 plies, mat -9) t=126s
+  [9/12] SF2200 Slav             NNUE=B -> draw (threefold_repetition, 160 plies, mat -1) t=134s
+  [10/12] SF2200 KID              NNUE=B -> loss (checkmate, 83 plies, mat -7) t=146s
+  [11/12] SF2200 Nimzo-Indian     NNUE=B -> win (checkmate, 52 plies, mat +0) t=157s
+  [12/12] SF2200 Nimzo-Indian     NNUE=W -> draw (threefold_repetition, 90 plies, mat +14) t=158s
+SUMMARY SF2200: +4 =3 -5 score=45.8% games=12 avg_depth=5.23 avg_nodes=20078 avg_nps=45113 avg_time=0.445s moves=557 elapsed=158s
+  [1/10] SF2400 English          NNUE=W -> loss (checkmate, 110 plies, mat -18) t=28s
+  [2/10] SF2400 English          NNUE=B -> draw (threefold_repetition, 124 plies, mat -1) t=34s
+  [3/10] SF2400 Reti             NNUE=B -> loss (checkmate, 109 plies, mat -9) t=61s
+  [4/10] SF2400 Scandinavian     NNUE=W -> win (checkmate, 69 plies, mat +17) t=79s
+  [5/10] SF2400 Reti             NNUE=W -> draw (threefold_repetition, 197 plies, mat -5) t=83s
+  [6/10] SF2400 Pirc             NNUE=W -> loss (checkmate, 82 plies, mat -7) t=103s
+  [7/10] SF2400 Scandinavian     NNUE=B -> loss (checkmate, 137 plies, mat -14) t=114s
+  [8/10] SF2400 Grunfeld         NNUE=W -> draw (threefold_repetition, 39 plies, mat +1) t=124s
+  [9/10] SF2400 Pirc             NNUE=B -> loss (checkmate, 131 plies, mat -12) t=133s
+  [10/10] SF2400 Grunfeld         NNUE=B -> loss (checkmate, 85 plies, mat -15) t=142s
+SUMMARY SF2400: +1 =3 -6 score=25.0% games=10 avg_depth=5.30 avg_nodes=20112 avg_nps=45770 avg_time=0.439s moves=492 elapsed=142s
+END lookahead 2026-12-25T14:39:15Z

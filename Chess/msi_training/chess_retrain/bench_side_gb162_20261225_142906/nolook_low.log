@@ -1,0 +1,39 @@
+START nolookahead-low 2026-12-25T14:43:17Z
+  [1/12] SF1320 Italian          NNUE=B -> loss (checkmate, 23 plies, mat +3) t=2s
+  [2/12] SF1320 Italian          NNUE=W -> loss (checkmate, 34 plies, mat -1) t=2s
+  [3/12] SF1320 Ruy Lopez        NNUE=W -> loss (checkmate, 52 plies, mat -3) t=5s
+  [4/12] SF1320 Ruy Lopez        NNUE=B -> loss (checkmate, 47 plies, mat -11) t=5s
+  [5/12] SF1320 Sicilian Najdorf NNUE=W -> loss (checkmate, 76 plies, mat -11) t=9s
+  [6/12] SF1320 Sicilian Najdorf NNUE=B -> loss (checkmate, 85 plies, mat -10) t=10s
+  [7/12] SF1320 Sicilian Open    NNUE=W -> loss (checkmate, 46 plies, mat -11) t=12s
+  [8/12] SF1320 French           NNUE=W -> loss (checkmate, 50 plies, mat -4) t=15s
+  [9/12] SF1320 Sicilian Open    NNUE=B -> loss (checkmate, 89 plies, mat -6) t=15s
+  [10/12] SF1320 Caro-Kann        NNUE=W -> loss (checkmate, 64 plies, mat -13) t=19s
+  [11/12] SF1320 French           NNUE=B -> draw (threefold_repetition, 150 plies, mat -6) t=23s
+  [12/12] SF1320 Caro-Kann        NNUE=B -> draw (threefold_repetition, 154 plies, mat -15) t=27s
+SUMMARY SF1320 nolookahead: +0 =2 -10 score=8.3% games=12 net_moves=387 eval_calls=6902 go_calls=0 avg_net_move_time=0.003s elapsed=27s
+  [1/12] SF1500 French           NNUE=W -> loss (checkmate, 36 plies, mat +0) t=2s
+  [2/12] SF1500 French           NNUE=B -> loss (checkmate, 77 plies, mat -14) t=4s
+  [3/12] SF1500 Caro-Kann        NNUE=W -> loss (checkmate, 56 plies, mat -11) t=6s
+  [4/12] SF1500 Caro-Kann        NNUE=B -> loss (checkmate, 45 plies, mat -14) t=7s
+  [5/12] SF1500 QGD              NNUE=W -> loss (checkmate, 30 plies, mat -9) t=8s
+  [6/12] SF1500 QGD              NNUE=B -> loss (checkmate, 47 plies, mat -11) t=10s
+  [7/12] SF1500 Slav             NNUE=B -> loss (checkmate, 31 plies, mat -10) t=12s
+  [8/12] SF1500 Slav             NNUE=W -> loss (checkmate, 80 plies, mat -13) t=12s
+  [9/12] SF1500 KID              NNUE=B -> loss (checkmate, 45 plies, mat -9) t=15s
+  [10/12] SF1500 KID              NNUE=W -> loss (checkmate, 66 plies, mat -11) t=16s
+  [11/12] SF1500 Nimzo-Indian     NNUE=W -> loss (checkmate, 50 plies, mat -12) t=18s
+  [12/12] SF1500 Nimzo-Indian     NNUE=B -> loss (checkmate, 59 plies, mat -22) t=19s
+SUMMARY SF1500 nolookahead: +0 =0 -12 score=0.0% games=12 net_moves=262 eval_calls=6278 go_calls=0 avg_net_move_time=0.004s elapsed=19s
+  [1/10] SF1700 English          NNUE=W -> loss (checkmate, 40 plies, mat -22) t=3s
+  [2/10] SF1700 English          NNUE=B -> loss (checkmate, 51 plies, mat -12) t=3s
+  [3/10] SF1700 Reti             NNUE=B -> loss (checkmate, 77 plies, mat -10) t=7s
+  [4/10] SF1700 Scandinavian     NNUE=W -> loss (checkmate, 58 plies, mat -21) t=11s
+  [5/10] SF1700 Reti             NNUE=W -> loss (checkmate, 166 plies, mat -16) t=11s
+  [6/10] SF1700 Scandinavian     NNUE=B -> loss (checkmate, 35 plies, mat -7) t=13s
+  [7/10] SF1700 Pirc             NNUE=W -> loss (checkmate, 58 plies, mat -20) t=15s
+  [8/10] SF1700 Pirc             NNUE=B -> loss (checkmate, 63 plies, mat -11) t=17s
+  [9/10] SF1700 Grunfeld         NNUE=W -> loss (checkmate, 44 plies, mat -18) t=17s
+  [10/10] SF1700 Grunfeld         NNUE=B -> loss (checkmate, 83 plies, mat -13) t=21s
+SUMMARY SF1700 nolookahead: +0 =0 -10 score=0.0% games=10 net_moves=301 eval_calls=5970 go_calls=0 avg_net_move_time=0.003s elapsed=21s
+END nolookahead-low 2026-12-25T14:44:25Z

@@ -1,0 +1,6 @@
+# Fixed validation shards (held out, never trained on). Arrived after old ep1415 round (which used shards 0..108).
+109
+110
+111
+112
+113

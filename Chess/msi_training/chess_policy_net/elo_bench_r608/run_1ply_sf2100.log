@@ -1,0 +1,25 @@
+loaded /home/rwilson/chess_policy_net/elo_bench_r608/best_policy_r608.pt round=608 step=649904 best_val=1.9006394911557436 lichess_top1=55.67626953125
+  [1/30] SF2100 Italian          net=W -> draw (threefold_repetition, 144 plies) t=7s
+  [2/30] SF2100 Italian          net=B -> win (checkmate, 92 plies) t=11s
+  [3/30] SF2100 Ruy Lopez        net=W -> win (checkmate, 73 plies) t=14s
+  [4/30] SF2100 Ruy Lopez        net=B -> win (checkmate, 64 plies) t=17s
+  [5/30] SF2100 Sicilian Najdorf net=W -> win (checkmate, 51 plies) t=19s
+  [6/30] SF2100 Sicilian Najdorf net=B -> win (checkmate, 74 plies) t=22s
+  [7/30] SF2100 Sicilian Open    net=W -> win (checkmate, 41 plies) t=23s
+  [8/30] SF2100 Sicilian Open    net=B -> draw (threefold_repetition, 62 plies) t=26s
+  [9/30] SF2100 French           net=W -> draw (threefold_repetition, 125 plies) t=31s
+  [10/30] SF2100 French           net=B -> win (checkmate, 66 plies) t=34s
+Traceback (most recent call last):
+  File "/home/rwilson/chess_policy_net/elo_bench_r608/bench_1ply.py", line 130, in <module>
+    main()
+  File "/home/rwilson/chess_policy_net/elo_bench_r608/bench_1ply.py", line 116, in main
+    r = play_game(model, device, sf, op, net_white, a.sf_time, a.max_plies, one_ply_mover)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rwilson/chess_policy_net/elo_bench_r608/bench_1ply.py", line 52, in play_game
+    board.push_san(m)
+  File "/home/rwilson/chess_retrain/.venv/lib/python3.12/site-packages/chess/__init__.py", line 3830, in push_san
+    move = self.parse_san(san)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/rwilson/chess_retrain/.venv/lib/python3.12/site-packages/chess/__init__.py", line 3812, in parse_san
+    raise IllegalMoveError(f"illegal san: {san!r} in {self.fen()}")
+chess.IllegalMoveError: illegal san: 'd4' in rnbqkbnr/pp2pppp/8/3p4/3P4/8/PPP2PPP/RNBQKBNR w KQkq - 0 4

@@ -1,0 +1,32 @@
+loaded best_policy_r1001.pt round=1001 step=1098502 best_val=1.851727720350027 lichess_top1=57.0068359375
+  [1/30] SF2250 Italian          net=W -> win (checkmate, 51 plies) t=2s
+  [2/30] SF2250 Italian          net=B -> draw (threefold_repetition, 61 plies) t=5s
+  [3/30] SF2250 Ruy Lopez        net=W -> draw (insufficient_material, 121 plies) t=11s
+  [4/30] SF2250 Ruy Lopez        net=B -> win (checkmate, 74 plies) t=14s
+  [5/30] SF2250 Sicilian Najdorf net=W -> win (checkmate, 55 plies) t=16s
+  [6/30] SF2250 Sicilian Najdorf net=B -> loss (checkmate, 107 plies) t=21s
+  [7/30] SF2250 Sicilian Open    net=W -> win (checkmate, 83 plies) t=24s
+  [8/30] SF2250 Sicilian Open    net=B -> win (checkmate, 56 plies) t=27s
+  [9/30] SF2250 French           net=W -> draw (threefold_repetition, 62 plies) t=29s
+  [10/30] SF2250 French           net=B -> win (checkmate, 84 plies) t=33s
+  [11/30] SF2250 Caro-Kann        net=W -> win (checkmate, 109 plies) t=38s
+  [12/30] SF2250 Caro-Kann        net=B -> draw (threefold_repetition, 74 plies) t=41s
+  [13/30] SF2250 QGD              net=W -> win (checkmate, 99 plies) t=46s
+  [14/30] SF2250 QGD              net=B -> draw (threefold_repetition, 31 plies) t=47s
+  [15/30] SF2250 Slav             net=W -> win (checkmate, 101 plies) t=52s
+  [16/30] SF2250 Slav             net=B -> win (checkmate, 64 plies) t=54s
+  [17/30] SF2250 KID              net=W -> draw (threefold_repetition, 54 plies) t=57s
+  [18/30] SF2250 KID              net=B -> win (checkmate, 118 plies) t=62s
+  [19/30] SF2250 Nimzo-Indian     net=W -> loss (checkmate, 86 plies) t=66s
+  [20/30] SF2250 Nimzo-Indian     net=B -> win (checkmate, 90 plies) t=70s
+  [21/30] SF2250 English          net=W -> win (checkmate, 63 plies) t=73s
+  [22/30] SF2250 English          net=B -> win (checkmate, 74 plies) t=76s
+  [23/30] SF2250 Reti             net=W -> win (checkmate, 53 plies) t=78s
+  [24/30] SF2250 Reti             net=B -> win (checkmate, 82 plies) t=82s
+  [25/30] SF2250 Scandinavian     net=W -> win (checkmate, 37 plies) t=84s
+  [26/30] SF2250 Scandinavian     net=B -> win (checkmate, 112 plies) t=89s
+  [27/30] SF2250 Pirc             net=W -> win (checkmate, 71 plies) t=92s
+  [28/30] SF2250 Pirc             net=B -> win (checkmate, 62 plies) t=95s
+  [29/30] SF2250 Grunfeld         net=W -> win (checkmate, 111 plies) t=100s
+  [30/30] SF2250 Grunfeld         net=B -> win (checkmate, 80 plies) t=103s
+SUMMARY 1ply SF2250: +22 =6 -2 score=83.3% games=30 elapsed=103s

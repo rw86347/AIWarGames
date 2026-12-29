@@ -1,0 +1,18 @@
+loaded round=608 step=649904
+  [1/16] SF2700 KID              net=W -> draw (threefold_repetition, 207 plies, avg sims 114, avg t 1.59s) t=164s
+  [2/16] SF2700 KID              net=B -> draw (threefold_repetition, 136 plies, avg sims 80, avg t 1.59s) t=269s
+  [3/16] SF2700 Nimzo-Indian     net=W -> draw (threefold_repetition, 155 plies, avg sims 68, avg t 1.59s) t=391s
+  [4/16] SF2700 Nimzo-Indian     net=B -> draw (threefold_repetition, 167 plies, avg sims 70, avg t 1.59s) t=521s
+  [5/16] SF2700 English          net=W -> win (checkmate, 67 plies, avg sims 90, avg t 1.58s) t=571s
+  [6/16] SF2700 English          net=B -> draw (threefold_repetition, 104 plies, avg sims 71, avg t 1.53s) t=649s
+  [7/16] SF2700 Reti             net=W -> draw (threefold_repetition, 147 plies, avg sims 74, avg t 1.58s) t=763s
+  [8/16] SF2700 Reti             net=B -> loss (checkmate, 81 plies, avg sims 89, avg t 1.54s) t=821s
+  [9/16] SF2700 Scandinavian     net=W -> draw (threefold_repetition, 169 plies, avg sims 75, avg t 1.58s) t=954s
+  [10/16] SF2700 Scandinavian     net=B -> loss (checkmate, 73 plies, avg sims 62, avg t 1.50s) t=1006s
+  [11/16] SF2700 Pirc             net=W -> draw (stalemate, 121 plies, avg sims 67, avg t 1.56s) t=1099s
+  [12/16] SF2700 Pirc             net=B -> draw (threefold_repetition, 150 plies, avg sims 73, avg t 1.58s) t=1216s
+  [13/16] SF2700 Grunfeld         net=W -> win (checkmate, 105 plies, avg sims 77, avg t 1.58s) t=1296s
+  [14/16] SF2700 Grunfeld         net=B -> win (checkmate, 108 plies, avg sims 70, avg t 1.56s) t=1377s
+  [15/16] SF2700 Queen's Indian   net=W -> loss (checkmate, 60 plies, avg sims 71, avg t 1.47s) t=1416s
+  [16/16] SF2700 Queen's Indian   net=B -> loss (checkmate, 157 plies, avg sims 84, avg t 1.60s) t=1538s
+SUMMARY look SF2700: +3 =9 -4 score=46.9% games=16 elapsed=1538s

@@ -1,0 +1,39 @@
+START nolookahead 2026-12-25T14:40:30Z
+  [1/12] SF2000 Italian          NNUE=W -> loss (checkmate, 44 plies, mat -12) t=3s
+  [2/12] SF2000 Italian          NNUE=B -> loss (checkmate, 45 plies, mat -24) t=3s
+  [3/12] SF2000 Ruy Lopez        NNUE=B -> loss (checkmate, 53 plies, mat -11) t=6s
+  [4/12] SF2000 Ruy Lopez        NNUE=W -> loss (checkmate, 72 plies, mat -10) t=7s
+  [5/12] SF2000 Sicilian Najdorf NNUE=W -> loss (checkmate, 32 plies, mat -15) t=8s
+  [6/12] SF2000 Sicilian Najdorf NNUE=B -> loss (checkmate, 53 plies, mat -11) t=10s
+  [7/12] SF2000 Sicilian Open    NNUE=W -> loss (checkmate, 42 plies, mat -12) t=11s
+  [8/12] SF2000 Sicilian Open    NNUE=B -> loss (checkmate, 25 plies, mat -11) t=12s
+  [9/12] SF2000 French           NNUE=W -> loss (checkmate, 38 plies, mat -16) t=13s
+  [10/12] SF2000 French           NNUE=B -> loss (checkmate, 27 plies, mat -4) t=13s
+  [11/12] SF2000 Caro-Kann        NNUE=B -> loss (checkmate, 41 plies, mat -14) t=16s
+  [12/12] SF2000 Caro-Kann        NNUE=W -> loss (checkmate, 50 plies, mat -10) t=16s
+SUMMARY SF2000 nolookahead: +0 =0 -12 score=0.0% games=12 net_moves=212 eval_calls=5041 go_calls=0 avg_net_move_time=0.004s elapsed=16s
+  [1/12] SF2200 French           NNUE=B -> loss (checkmate, 43 plies, mat -8) t=3s
+  [2/12] SF2200 French           NNUE=W -> loss (checkmate, 44 plies, mat -6) t=3s
+  [3/12] SF2200 Caro-Kann        NNUE=B -> loss (checkmate, 17 plies, mat -8) t=4s
+  [4/12] SF2200 Caro-Kann        NNUE=W -> loss (checkmate, 62 plies, mat -13) t=6s
+  [5/12] SF2200 QGD              NNUE=W -> draw (threefold_repetition, 65 plies, mat -16) t=7s
+  [6/12] SF2200 QGD              NNUE=B -> loss (checkmate, 55 plies, mat -7) t=10s
+  [7/12] SF2200 Slav             NNUE=W -> loss (checkmate, 82 plies, mat -9) t=12s
+  [8/12] SF2200 Slav             NNUE=B -> loss (checkmate, 43 plies, mat -19) t=12s
+  [9/12] SF2200 KID              NNUE=B -> loss (checkmate, 23 plies, mat -9) t=14s
+  [10/12] SF2200 KID              NNUE=W -> loss (checkmate, 50 plies, mat -16) t=15s
+  [11/12] SF2200 Nimzo-Indian     NNUE=W -> loss (checkmate, 70 plies, mat -21) t=18s
+  [12/12] SF2200 Nimzo-Indian     NNUE=B -> loss (checkmate, 81 plies, mat -15) t=19s
+SUMMARY SF2200 nolookahead: +0 =1 -11 score=4.2% games=12 net_moves=269 eval_calls=6243 go_calls=0 avg_net_move_time=0.004s elapsed=19s
+  [1/10] SF2400 English          NNUE=B -> loss (checkmate, 37 plies, mat -19) t=2s
+  [2/10] SF2400 English          NNUE=W -> loss (checkmate, 44 plies, mat -15) t=3s
+  [3/10] SF2400 Reti             NNUE=W -> loss (checkmate, 38 plies, mat -18) t=5s
+  [4/10] SF2400 Reti             NNUE=B -> loss (checkmate, 37 plies, mat -8) t=5s
+  [5/10] SF2400 Scandinavian     NNUE=W -> loss (checkmate, 34 plies, mat -11) t=7s
+  [6/10] SF2400 Scandinavian     NNUE=B -> loss (checkmate, 49 plies, mat -7) t=8s
+  [7/10] SF2400 Pirc             NNUE=W -> loss (checkmate, 54 plies, mat -3) t=10s
+  [8/10] SF2400 Pirc             NNUE=B -> loss (checkmate, 53 plies, mat -18) t=11s
+  [9/10] SF2400 Grunfeld         NNUE=W -> loss (checkmate, 42 plies, mat -4) t=13s
+  [10/10] SF2400 Grunfeld         NNUE=B -> loss (checkmate, 27 plies, mat -17) t=13s
+SUMMARY SF2400 nolookahead: +0 =0 -10 score=0.0% games=10 net_moves=171 eval_calls=4812 go_calls=0 avg_net_move_time=0.005s elapsed=13s
+END nolookahead 2026-12-25T14:41:19Z

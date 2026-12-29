@@ -1,0 +1,22 @@
+loaded best_policy_r1001.pt round=1001 step=1098502 best_val=1.851727720350027 lichess_top1=57.0068359375
+  [1/20] SF2400 Italian          net=W -> win (checkmate, 41 plies) t=2s
+  [2/20] SF2400 Italian          net=B -> win (checkmate, 66 plies) t=4s
+  [3/20] SF2400 Ruy Lopez        net=W -> draw (threefold_repetition, 123 plies) t=10s
+  [4/20] SF2400 Ruy Lopez        net=B -> win (checkmate, 48 plies) t=12s
+  [5/20] SF2400 Sicilian Najdorf net=W -> win (checkmate, 81 plies) t=15s
+  [6/20] SF2400 Sicilian Najdorf net=B -> loss (checkmate, 73 plies) t=19s
+  [7/20] SF2400 Sicilian Open    net=W -> win (checkmate, 125 plies) t=25s
+  [8/20] SF2400 Sicilian Open    net=B -> loss (checkmate, 65 plies) t=27s
+  [9/20] SF2400 French           net=W -> draw (threefold_repetition, 76 plies) t=31s
+  [10/20] SF2400 French           net=B -> win (checkmate, 108 plies) t=36s
+  [11/20] SF2400 Caro-Kann        net=W -> win (checkmate, 163 plies) t=43s
+  [12/20] SF2400 Caro-Kann        net=B -> win (checkmate, 126 plies) t=49s
+  [13/20] SF2400 QGD              net=W -> win (checkmate, 93 plies) t=53s
+  [14/20] SF2400 QGD              net=B -> win (checkmate, 86 plies) t=57s
+  [15/20] SF2400 Slav             net=W -> draw (threefold_repetition, 141 plies) t=64s
+  [16/20] SF2400 Slav             net=B -> win (checkmate, 80 plies) t=67s
+  [17/20] SF2400 KID              net=W -> win (checkmate, 63 plies) t=70s
+  [18/20] SF2400 KID              net=B -> win (checkmate, 150 plies) t=77s
+  [19/20] SF2400 Nimzo-Indian     net=W -> draw (threefold_repetition, 167 plies) t=85s
+  [20/20] SF2400 Nimzo-Indian     net=B -> loss (checkmate, 127 plies) t=90s
+SUMMARY 1ply SF2400: +13 =4 -3 score=75.0% games=20 elapsed=90s

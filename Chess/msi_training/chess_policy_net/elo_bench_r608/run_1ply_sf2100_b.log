@@ -1,0 +1,22 @@
+loaded /home/rwilson/chess_policy_net/elo_bench_r608/best_policy_r608.pt round=608 step=649904 best_val=1.9006394911557436 lichess_top1=55.67626953125
+  [1/20] SF2100 Caro-Kann        net=W -> loss (checkmate, 142 plies) t=6s
+  [2/20] SF2100 Caro-Kann        net=B -> win (checkmate, 66 plies) t=9s
+  [3/20] SF2100 QGD              net=W -> win (checkmate, 65 plies) t=12s
+  [4/20] SF2100 QGD              net=B -> win (checkmate, 68 plies) t=15s
+  [5/20] SF2100 Slav             net=W -> draw (threefold_repetition, 53 plies) t=17s
+  [6/20] SF2100 Slav             net=B -> draw (threefold_repetition, 118 plies) t=22s
+  [7/20] SF2100 KID              net=W -> win (checkmate, 97 plies) t=26s
+  [8/20] SF2100 KID              net=B -> draw (threefold_repetition, 66 plies) t=29s
+  [9/20] SF2100 Nimzo-Indian     net=W -> win (checkmate, 71 plies) t=32s
+  [10/20] SF2100 Nimzo-Indian     net=B -> draw (threefold_repetition, 108 plies) t=37s
+  [11/20] SF2100 English          net=W -> win (checkmate, 69 plies) t=40s
+  [12/20] SF2100 English          net=B -> win (checkmate, 78 plies) t=43s
+  [13/20] SF2100 Reti             net=W -> win (checkmate, 79 plies) t=47s
+  [14/20] SF2100 Reti             net=B -> win (checkmate, 64 plies) t=49s
+  [15/20] SF2100 Scandinavian     net=W -> win (checkmate, 123 plies) t=55s
+  [16/20] SF2100 Scandinavian     net=B -> win (checkmate, 148 plies) t=61s
+  [17/20] SF2100 Pirc             net=W -> win (checkmate, 43 plies) t=63s
+  [18/20] SF2100 Pirc             net=B -> win (checkmate, 36 plies) t=65s
+  [19/20] SF2100 Grunfeld         net=W -> loss (checkmate, 222 plies) t=75s
+  [20/20] SF2100 Grunfeld         net=B -> draw (threefold_repetition, 70 plies) t=78s
+SUMMARY 1ply SF2100: +13 =5 -2 score=77.5% games=20 elapsed=78s

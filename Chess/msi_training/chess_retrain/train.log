@@ -1,0 +1,665 @@
+==================================================================
+  Chess Duel Neural Retraining (Isolated: /Users/rwilson/Dropbox/dev/chess_retrain)
+  Arch: 773 -> 512 (SCReLU) -> 32 (SCReLU) -> 1 | eval_scale=400
+  Mode: nice -n 15 | 4 Stockfish-19 workers (depth 10) + MPS train
+  Live Chess Duel.app & chess_weights.json are NOT touched.
+==================================================================
+[pipeline] 15:47:31 Data generator started (PID=52086, 4 workers, depth=10, shard=5000 pos)
+./run_pipeline.sh:30: no matches found: shards/shard_*.npz
+./run_pipeline.sh:32: no matches found: shards/shard_*.npz
+[gen] Started 4 Stockfish workers (depth=10, nice=15). Next shard=0
+[gen] progress: seen=2663 (in_buf=2663, saved=0) | rate=263.8 pos/s
+[gen] Saved shard_000000.npz (5000 pos) | total=5000 | rate=273.4 pos/s
+[gen] progress: seen=5440 (in_buf=440, saved=5000) | rate=270.6 pos/s
+[gen] progress: seen=8618 (in_buf=3618, saved=5000) | rate=285.1 pos/s
+[gen] Saved shard_000001.npz (5000 pos) | total=10000 | rate=290.5 pos/s
+[gen] progress: seen=11675 (in_buf=1675, saved=10000) | rate=290.1 pos/s
+[gen] Saved shard_000002.npz (3879 pos) | total=13879 | rate=290.3 pos/s
+[gen] Stopped cleanly. Total saved this run: 13879
+==================================================================
+  Chess Duel Neural Retraining (Isolated: /Users/rwilson/Dropbox/dev/chess_retrain)
+  Arch: 773 -> 512 (SCReLU) -> 32 (SCReLU) -> 1 | eval_scale=400
+  Mode: nice -n 15 | 4 Stockfish-19 workers (depth 10) + MPS train
+  Live Chess Duel.app & chess_weights.json are NOT touched.
+==================================================================
+[pipeline] 15:48:21 Data generator started (PID=52239, 4 workers, depth=10, shard=10000 pos)
+[pipeline] 15:48:21 Shards ready (0 -> 3) — launching PyTorch MPS training round...
+[gen] Started 4 Stockfish workers (depth=10, nice=15). Next shard=3
+[train] Device=mps | shards=3 | train=13186 | val=693 | epochs=+4
+[train] ep=1 | N=13879 | tr_mse=inf | val_mse=0.09002 | val_mae=509.3cp | 5.8s
+[train] New best val_mse=0.09002 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=2 | N=13879 | tr_mse=inf | val_mse=0.08997 | val_mae=509.2cp | 0.6s
+[pipeline] 15:48:31 Stopping generator PID=52086...
+[pipeline] 15:48:31 Stopping generator PID=52086...
+[gen] progress: seen=1949 (in_buf=1949, saved=0) | rate=192.2 pos/s
+[train] New best val_mse=0.08997 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=3 | N=13879 | tr_mse=inf | val_mse=0.08922 | val_mae=507.7cp | 0.7s
+[train] New best val_mse=0.08922 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=4 | N=13879 | tr_mse=inf | val_mse=0.08561 | val_mae=500.4cp | 0.7s
+[train] New best val_mse=0.08561 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=5070 (in_buf=5070, saved=0) | rate=245.7 pos/s
+[gen] progress: seen=7799 (in_buf=7799, saved=0) | rate=253.7 pos/s
+[gen] Saved shard_000003.npz (10000 pos) | total=10000 | rate=243.0 pos/s
+[gen] progress: seen=10000 (in_buf=0, saved=10000) | rate=243.0 pos/s
+[gen] progress: seen=13259 (in_buf=3259, saved=10000) | rate=258.2 pos/s
+[gen] progress: seen=15994 (in_buf=5994, saved=10000) | rate=259.5 pos/s
+[gen] progress: seen=18638 (in_buf=8638, saved=10000) | rate=260.1 pos/s
+[pipeline] 15:49:35 Shards ready (3 -> 4) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=6, best_val=0.07775)
+[train] Device=mps | shards=4 | train=22686 | val=1193 | epochs=+4
+[gen] Saved shard_000004.npz (10000 pos) | total=20000 | rate=256.2 pos/s
+[train] ep=7 | N=23879 | tr_mse=0.06361 | val_mse=0.07227 | val_mae=386.9cp | 3.4s
+[train] New best val_mse=0.07227 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=20737 (in_buf=737, saved=20000) | rate=253.8 pos/s
+[train] ep=8 | N=23879 | tr_mse=0.04832 | val_mse=0.06159 | val_mae=348.0cp | 1.7s
+[train] New best val_mse=0.06159 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=9 | N=23879 | tr_mse=0.03551 | val_mse=0.05324 | val_mae=316.2cp | 1.6s
+[train] New best val_mse=0.05324 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=10 | N=23879 | tr_mse=0.02687 | val_mse=0.04279 | val_mae=274.7cp | 1.5s
+[train] New best val_mse=0.04279 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=23324 (in_buf=3324, saved=20000) | rate=253.2 pos/s
+[gen] progress: seen=26205 (in_buf=6205, saved=20000) | rate=256.4 pos/s
+[gen] progress: seen=28822 (in_buf=8822, saved=20000) | rate=256.3 pos/s
+[gen] Saved shard_000005.npz (10000 pos) | total=30000 | rate=257.6 pos/s
+[gen] progress: seen=31622 (in_buf=1622, saved=30000) | rate=258.0 pos/s
+[gen] progress: seen=34535 (in_buf=4535, saved=30000) | rate=259.6 pos/s
+[gen] progress: seen=36860 (in_buf=6860, saved=30000) | rate=257.5 pos/s
+[pipeline] 15:50:50 Shards ready (4 -> 6) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=10, best_val=0.04279)
+[train] Device=mps | shards=6 | train=41686 | val=2193 | epochs=+4
+[gen] progress: seen=39137 (in_buf=9137, saved=30000) | rate=255.3 pos/s
+[train] ep=11 | N=43879 | tr_mse=0.02570 | val_mse=0.01832 | val_mae=233.7cp | 4.4s
+[gen] Saved shard_000006.npz (10000 pos) | total=40000 | rate=256.4 pos/s
+[train] New best val_mse=0.01832 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=12 | N=43879 | tr_mse=0.01607 | val_mse=0.01436 | val_mae=186.7cp | 2.8s
+[train] New best val_mse=0.01436 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[train] ep=13 | N=43879 | tr_mse=0.01230 | val_mse=0.01378 | val_mae=184.1cp | 2.7s
+[train] New best val_mse=0.01378 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=41983 (in_buf=1983, saved=40000) | rate=256.8 pos/s
+[train] ep=14 | N=43879 | tr_mse=0.01098 | val_mse=0.01295 | val_mae=165.3cp | 3.2s
+[train] New best val_mse=0.01295 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=44409 (in_buf=4409, saved=40000) | rate=255.8 pos/s
+[gen] progress: seen=47304 (in_buf=7304, saved=40000) | rate=257.4 pos/s
+[gen] progress: seen=49865 (in_buf=9865, saved=40000) | rate=257.2 pos/s
+[gen] Saved shard_000007.npz (10000 pos) | total=50000 | rate=257.7 pos/s
+[gen] progress: seen=52665 (in_buf=2665, saved=50000) | rate=258.1 pos/s
+[gen] progress: seen=55227 (in_buf=5227, saved=50000) | rate=257.6 pos/s
+[gen] progress: seen=58126 (in_buf=8126, saved=50000) | rate=259.0 pos/s
+[pipeline] 15:52:09 Shards ready (6 -> 8) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=14, best_val=0.01295)
+[train] Device=mps | shards=8 | train=60686 | val=3193 | epochs=+4
+[gen] Saved shard_000008.npz (10000 pos) | total=60000 | rate=257.2 pos/s
+[gen] progress: seen=60394 (in_buf=394, saved=60000) | rate=257.6 pos/s
+[train] ep=15 | N=63879 | tr_mse=0.01143 | val_mse=0.01597 | val_mae=161.4cp | 5.6s
+[train] ep=16 | N=63879 | tr_mse=0.01029 | val_mse=0.01507 | val_mae=155.5cp | 4.0s
+[train] ep=17 | N=63879 | tr_mse=0.00941 | val_mse=0.01493 | val_mae=154.4cp | 3.9s
+[gen] progress: seen=63205 (in_buf=3205, saved=60000) | rate=257.9 pos/s
+[train] ep=18 | N=63879 | tr_mse=0.00872 | val_mse=0.01481 | val_mae=152.7cp | 3.8s
+[gen] progress: seen=66154 (in_buf=6154, saved=60000) | rate=259.3 pos/s
+[gen] progress: seen=69045 (in_buf=9045, saved=60000) | rate=260.4 pos/s
+[gen] Saved shard_000009.npz (10000 pos) | total=70000 | rate=261.4 pos/s
+[gen] progress: seen=72228 (in_buf=2228, saved=70000) | rate=262.3 pos/s
+[gen] progress: seen=74596 (in_buf=4596, saved=70000) | rate=261.4 pos/s
+[gen] progress: seen=78003 (in_buf=8003, saved=70000) | rate=263.9 pos/s
+[gen] Saved shard_000010.npz (10000 pos) | total=80000 | rate=265.4 pos/s
+[gen] progress: seen=81194 (in_buf=1194, saved=80000) | rate=265.7 pos/s
+[pipeline] 15:53:29 Shards ready (8 -> 11) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=18, best_val=0.01295)
+[train] Device=mps | shards=11 | train=89186 | val=4693 | epochs=+4
+[gen] progress: seen=84007 (in_buf=4007, saved=80000) | rate=266.1 pos/s
+[train] ep=19 | N=93879 | tr_mse=0.01005 | val_mse=0.01322 | val_mae=152.4cp | 7.0s
+[train] ep=20 | N=93879 | tr_mse=0.00896 | val_mse=0.01251 | val_mae=146.6cp | 5.9s
+[train] New best val_mse=0.01251 -> exported /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/chess_weights.candidate.json
+[gen] progress: seen=86372 (in_buf=6372, saved=80000) | rate=265.1 pos/s
+[train] ep=21 | N=93879 | tr_mse=0.00835 | val_mse=0.01269 | val_mae=144.7cp | 5.6s
+[train] ep=22 | N=93879 | tr_mse=0.00781 | val_mse=0.01272 | val_mae=145.7cp | 5.6s
+[gen] progress: seen=89273 (in_buf=9273, saved=80000) | rate=265.9 pos/s
+[gen] Saved shard_000011.npz (10000 pos) | total=90000 | rate=265.8 pos/s
+[gen] progress: seen=92400 (in_buf=2400, saved=90000) | rate=267.1 pos/s
+[gen] progress: seen=95201 (in_buf=5201, saved=90000) | rate=267.3 pos/s
+[gen] progress: seen=98696 (in_buf=8696, saved=90000) | rate=269.6 pos/s
+[gen] Saved shard_000012.npz (10000 pos) | total=100000 | rate=270.1 pos/s
+[gen] progress: seen=102031 (in_buf=2031, saved=100000) | rate=271.0 pos/s
+[gen] progress: seen=105427 (in_buf=5427, saved=100000) | rate=272.7 pos/s
+[pipeline] 15:54:57 Shards ready (11 -> 13) — launching PyTorch MPS training round...
+[gen] progress: seen=108047 (in_buf=8047, saved=100000) | rate=272.4 pos/s
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=22, best_val=0.01251)
+[train] Device=mps | shards=13 | train=108186 | val=5693 | epochs=+4
+[gen] Saved shard_000013.npz (10000 pos) | total=110000 | rate=272.3 pos/s
+[train] ep=23 | N=113879 | tr_mse=0.00856 | val_mse=0.01385 | val_mae=148.2cp | 8.2s
+[gen] progress: seen=110764 (in_buf=764, saved=110000) | rate=272.2 pos/s
+[train] ep=24 | N=113879 | tr_mse=0.00792 | val_mse=0.01354 | val_mae=149.3cp | 6.9s
+[gen] progress: seen=113500 (in_buf=3500, saved=110000) | rate=272.1 pos/s
+[train] ep=25 | N=113879 | tr_mse=0.00723 | val_mse=0.01372 | val_mae=149.3cp | 6.8s
+[train] ep=26 | N=113879 | tr_mse=0.00669 | val_mse=0.01334 | val_mae=147.7cp | 6.9s
+[gen] progress: seen=116186 (in_buf=6186, saved=110000) | rate=271.9 pos/s
+[gen] progress: seen=119230 (in_buf=9230, saved=110000) | rate=272.6 pos/s
+[gen] Saved shard_000014.npz (10000 pos) | total=120000 | rate=272.8 pos/s
+[gen] progress: seen=122007 (in_buf=2007, saved=120000) | rate=272.7 pos/s
+[gen] progress: seen=124971 (in_buf=4971, saved=120000) | rate=273.2 pos/s
+[gen] progress: seen=128065 (in_buf=8065, saved=120000) | rate=273.8 pos/s
+[gen] Saved shard_000015.npz (8742 pos) | total=128742 | rate=273.9 pos/s
+[gen] Stopped cleanly. Total saved this run: 128742
+==================================================================
+  Chess Duel Neural Retraining (Isolated: /Users/rwilson/Dropbox/dev/chess_retrain)
+  Arch: 773 -> 512 (SCReLU) -> 32 (SCReLU) -> 1 | eval_scale=400
+  Horizon: Auto-Growing (d10 -> d12 -> d14 -> d16)
+  Bench: Live vs Old 10k Weights + Stockfish-19 Elo Ladder
+  Mode: nice -n 15 | 4 Stockfish workers | Live app untouched
+==================================================================
+[pipeline] 15:56:14 Data generator started (PID=52525, 4 workers, growing horizon)
+[pipeline] 15:56:14 Shards ready (0 -> 16) — launching PyTorch MPS training round...
+[horizon] Schedule: growing (d10->d12->d14->d16), starting at d12 | next_shard=16
+[gen] Started 4 Stockfish workers (horizon=d12, nice=15).
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=26, best_val=0.01251)
+[train] Device=mps | shards=16 | train=135490 | val=7131 | epochs=+4
+[gen] horizon=d12 | seen=1166 (buf=1166, saved=0) | rate=109.2 pos/s
+[train] ep=27 | N=142621 | tr_mse=0.00762 | val_mse=0.01554 | val_mae=155.0cp | 10.0s
+[pipeline] 15:56:28 Stopping generator PID=52239...
+./run_pipeline.sh:36: command not found: e
+./run_pipeline.sh:41: LAST_BENCH_SHARDS: parameter not set
+[pipeline] 15:56:28 Stopping generator PID=52239...
+[train] ep=28 | N=142621 | tr_mse=0.00702 | val_mse=0.01564 | val_mae=155.9cp | 8.6s
+[gen] horizon=d12 | seen=2329 (buf=2329, saved=0) | rate=104.1 pos/s
+[train] ep=29 | N=142621 | tr_mse=0.00647 | val_mse=0.01553 | val_mae=155.1cp | 8.6s
+[gen] horizon=d12 | seen=3474 (buf=3474, saved=0) | rate=105.7 pos/s
+[train] ep=30 | N=142621 | tr_mse=0.00610 | val_mse=0.01560 | val_mae=156.8cp | 8.5s
+[pipeline] 15:56:53 Running live Elo benchmark (vs old 10k + Stockfish-19 ladder)...
+[gen] horizon=d12 | seen=4430 (buf=4430, saved=0) | rate=102.9 pos/s
+[gen] horizon=d12 | seen=5563 (buf=5563, saved=0) | rate=103.6 pos/s
+[pipeline] 15:57:16 Stopping generator PID=52525...
+[gen] Saved shard_000016.npz (6561 pos) | horizon=d12 | run_saved=6561 | rate=103.9 pos/s
+[gen] Stopped cleanly. Saved this run: 6561
+==================================================================
+  Chess Duel Neural Retraining (Isolated: /Users/rwilson/Dropbox/dev/chess_retrain)
+  Arch: 773 -> 512 (SCReLU) -> 32 (SCReLU) -> 1 | eval_scale=400
+  Horizon: Auto-Growing (d10 -> d12 -> d14 -> d16)
+  Bench: Live vs Old 10k Weights + Stockfish-19 Elo Ladder
+  Mode: nice -n 15 | 4 Stockfish workers | Live app untouched
+==================================================================
+[pipeline] 15:57:56 Data generator started (PID=52655, 4 workers, growing horizon)
+[pipeline] 15:57:56 Shards ready (0 -> 17) — launching PyTorch MPS training round...
+[horizon] Schedule: growing (d10->d12->d14->d16), starting at d12 | next_shard=17
+[gen] Started 4 Stockfish workers (horizon=d12, nice=15).
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=30, best_val=0.01251)
+[train] Device=mps | shards=17 | train=141723 | val=7459 | epochs=+4
+[gen] horizon=d12 | seen=791 (buf=791, saved=0) | rate=77.6 pos/s
+[train] ep=31 | N=149182 | tr_mse=0.00613 | val_mse=0.01686 | val_mae=170.4cp | 10.5s
+[gen] horizon=d12 | seen=1906 (buf=1906, saved=0) | rate=93.4 pos/s
+[train] ep=32 | N=149182 | tr_mse=0.00583 | val_mse=0.01524 | val_mae=157.6cp | 9.0s
+[gen] horizon=d12 | seen=2873 (buf=2873, saved=0) | rate=94.1 pos/s
+[train] ep=33 | N=149182 | tr_mse=0.00528 | val_mse=0.01508 | val_mae=157.4cp | 9.1s
+[train] ep=34 | N=149182 | tr_mse=0.00506 | val_mse=0.01551 | val_mae=161.4cp | 9.0s
+[pipeline] 15:58:37 Running live Elo benchmark (vs old 10k + Stockfish-19 ladder)...
+[gen] horizon=d12 | seen=3887 (buf=3887, saved=0) | rate=95.1 pos/s
+[gen] horizon=d12 | seen=4955 (buf=4955, saved=0) | rate=96.1 pos/s
+[gen] horizon=d12 | seen=5886 (buf=5886, saved=0) | rate=95.6 pos/s
+[gen] horizon=d12 | seen=6941 (buf=6941, saved=0) | rate=96.2 pos/s
+[gen] horizon=d12 | seen=8202 (buf=8202, saved=0) | rate=98.7 pos/s
+[gen] horizon=d12 | seen=9254 (buf=9254, saved=0) | rate=99.2 pos/s
+[gen] Saved shard_000017.npz (10000 pos) | horizon=d12 | run_saved=10000 | rate=99.0 pos/s
+[gen] horizon=d12 | seen=10120 (buf=120, saved=10000) | rate=97.1 pos/s
+[gen] horizon=d12 | seen=11368 (buf=1368, saved=10000) | rate=98.6 pos/s
+[gen] horizon=d12 | seen=12344 (buf=2344, saved=10000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=13360 (buf=3360, saved=10000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=14723 (buf=4723, saved=10000) | rate=100.6 pos/s
+[gen] horizon=d12 | seen=15744 (buf=5744, saved=10000) | rate=100.6 pos/s
+[gen] horizon=d12 | seen=16770 (buf=6770, saved=10000) | rate=100.6 pos/s
+[gen] horizon=d12 | seen=17835 (buf=7835, saved=10000) | rate=100.1 pos/s
+[gen] horizon=d12 | seen=18840 (buf=8840, saved=10000) | rate=99.1 pos/s
+[gen] horizon=d12 | seen=19889 (buf=9889, saved=10000) | rate=99.4 pos/s
+[gen] Saved shard_000018.npz (10000 pos) | horizon=d12 | run_saved=20000 | rate=99.6 pos/s
+[gen] horizon=d12 | seen=20941 (buf=941, saved=20000) | rate=99.6 pos/s
+[gen] horizon=d12 | seen=22072 (buf=2072, saved=20000) | rate=99.1 pos/s
+[gen] horizon=d12 | seen=23271 (buf=3271, saved=20000) | rate=100.0 pos/s
+[gen] horizon=d12 | seen=24031 (buf=4031, saved=20000) | rate=98.8 pos/s
+[gen] horizon=d12 | seen=25173 (buf=5173, saved=20000) | rate=98.7 pos/s
+[gen] horizon=d12 | seen=26176 (buf=6176, saved=20000) | rate=98.1 pos/s
+[gen] horizon=d12 | seen=27308 (buf=7308, saved=20000) | rate=97.6 pos/s
+[gen] horizon=d12 | seen=28053 (buf=8053, saved=20000) | rate=96.6 pos/s
+[gen] horizon=d12 | seen=29204 (buf=9204, saved=20000) | rate=96.8 pos/s
+[gen] horizon=d12 | seen=29973 (buf=9973, saved=20000) | rate=96.0 pos/s
+[gen] Saved shard_000019.npz (10000 pos) | horizon=d12 | run_saved=30000 | rate=95.9 pos/s
+[gen] horizon=d12 | seen=31016 (buf=1016, saved=30000) | rate=95.9 pos/s
+[gen] horizon=d12 | seen=32164 (buf=2164, saved=30000) | rate=96.3 pos/s
+[gen] horizon=d12 | seen=33290 (buf=3290, saved=30000) | rate=96.5 pos/s
+[gen] horizon=d12 | seen=34274 (buf=4274, saved=30000) | rate=96.5 pos/s
+[gen] horizon=d12 | seen=35117 (buf=5117, saved=30000) | rate=96.1 pos/s
+[gen] horizon=d12 | seen=35989 (buf=5989, saved=30000) | rate=95.8 pos/s
+[gen] horizon=d12 | seen=36871 (buf=6871, saved=30000) | rate=95.1 pos/s
++------------------------------------------------------------------+
+| [BENCHMARK] Shards=17 | Budget=0.20s/mv | Elapsed=354.2s
+|   vs Old 10k Weights (same NEON search): +3 =1 -0 (88%)
+|   vs SF-1320: +4 =0 -0 (100%)
+|   vs SF-1600: +1 =2 -1 (50%)
+|   vs SF-1900: +0 =2 -2 (25%)
+|   vs SF-2200: +1 =2 -1 (50%)
+|   vs SF-2500: +0 =2 -2 (25%)
+|   vs SF-2800: +0 =1 -3 (12%)
+|   ==> Estimated Strength (at 0.20s/mv): ~1955 Elo
++------------------------------------------------------------------+
+[gen] horizon=d12 | seen=37918 (buf=7918, saved=30000) | rate=95.3 pos/s
+[gen] horizon=d12 | seen=38938 (buf=8938, saved=30000) | rate=95.3 pos/s
+[gen] Saved shard_000020.npz (10000 pos) | horizon=d12 | run_saved=40000 | rate=95.7 pos/s
+[gen] horizon=d12 | seen=40199 (buf=199, saved=40000) | rate=95.9 pos/s
+[gen] horizon=d12 | seen=41134 (buf=1134, saved=40000) | rate=95.7 pos/s
+[gen] horizon=d12 | seen=42339 (buf=2339, saved=40000) | rate=96.3 pos/s
+[gen] horizon=d12 | seen=43476 (buf=3476, saved=40000) | rate=96.5 pos/s
+[pipeline] 16:05:33 Shards ready (17 -> 21) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=34, best_val=0.01251)
+[train] Device=mps | shards=21 | train=179723 | val=9459 | epochs=+4
+[gen] horizon=d12 | seen=44589 (buf=4589, saved=40000) | rate=96.5 pos/s
+[train] ep=35 | N=189182 | tr_mse=0.00687 | val_mse=0.01431 | val_mae=153.8cp | 12.5s
+[gen] horizon=d12 | seen=45637 (buf=5637, saved=40000) | rate=96.6 pos/s
+[train] ep=36 | N=189182 | tr_mse=0.00619 | val_mse=0.01417 | val_mae=152.5cp | 11.1s
+[gen] horizon=d12 | seen=46907 (buf=6907, saved=40000) | rate=97.0 pos/s
+[train] ep=37 | N=189182 | tr_mse=0.00543 | val_mse=0.01414 | val_mae=152.5cp | 11.1s
+[gen] horizon=d12 | seen=47968 (buf=7968, saved=40000) | rate=97.1 pos/s
+[train] ep=38 | N=189182 | tr_mse=0.00502 | val_mse=0.01465 | val_mae=156.8cp | 11.1s
+[gen] horizon=d12 | seen=48836 (buf=8836, saved=40000) | rate=96.9 pos/s
+[gen] horizon=d12 | seen=49839 (buf=9839, saved=40000) | rate=96.7 pos/s
+[gen] Saved shard_000021.npz (10000 pos) | horizon=d12 | run_saved=50000 | rate=96.9 pos/s
+[gen] horizon=d12 | seen=51034 (buf=1034, saved=50000) | rate=96.9 pos/s
+[gen] horizon=d12 | seen=52142 (buf=2142, saved=50000) | rate=97.0 pos/s
+[gen] horizon=d12 | seen=53388 (buf=3388, saved=50000) | rate=97.2 pos/s
+[gen] horizon=d12 | seen=54571 (buf=4571, saved=50000) | rate=97.5 pos/s
+[pipeline] 16:07:21 Shards ready (21 -> 22) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=38, best_val=0.01251)
+[train] Device=mps | shards=22 | train=189223 | val=9959 | epochs=+4
+[gen] horizon=d12 | seen=55556 (buf=5556, saved=50000) | rate=97.5 pos/s
+[gen] horizon=d12 | seen=56387 (buf=6387, saved=50000) | rate=97.3 pos/s
+[train] ep=39 | N=199182 | tr_mse=0.00522 | val_mse=0.01517 | val_mae=151.3cp | 13.2s
+[gen] horizon=d12 | seen=57428 (buf=7428, saved=50000) | rate=97.4 pos/s
+[train] ep=40 | N=199182 | tr_mse=0.00479 | val_mse=0.01506 | val_mae=151.4cp | 12.1s
+[gen] horizon=d12 | seen=58242 (buf=8242, saved=50000) | rate=96.9 pos/s
+[train] ep=41 | N=199182 | tr_mse=0.00449 | val_mse=0.01554 | val_mae=155.7cp | 12.2s
+[gen] horizon=d12 | seen=59139 (buf=9139, saved=50000) | rate=96.8 pos/s
+[train] ep=42 | N=199182 | tr_mse=0.00436 | val_mse=0.01508 | val_mae=153.3cp | 11.1s
+[pipeline] 16:08:13 Running live Elo benchmark (vs old 10k + Stockfish-19 ladder)...
+[gen] Saved shard_000022.npz (10000 pos) | horizon=d12 | run_saved=60000 | rate=97.0 pos/s
+[gen] horizon=d12 | seen=60342 (buf=342, saved=60000) | rate=97.1 pos/s
+[gen] horizon=d12 | seen=61027 (buf=1027, saved=60000) | rate=96.6 pos/s
+[gen] horizon=d12 | seen=61863 (buf=1863, saved=60000) | rate=96.0 pos/s
+[gen] horizon=d12 | seen=63308 (buf=3308, saved=60000) | rate=96.6 pos/s
+[gen] horizon=d12 | seen=64150 (buf=4150, saved=60000) | rate=96.3 pos/s
+[gen] horizon=d12 | seen=65048 (buf=5048, saved=60000) | rate=96.2 pos/s
+[gen] horizon=d12 | seen=65753 (buf=5753, saved=60000) | rate=95.8 pos/s
+[gen] horizon=d12 | seen=66693 (buf=6693, saved=60000) | rate=95.7 pos/s
+[gen] horizon=d12 | seen=67641 (buf=7641, saved=60000) | rate=95.6 pos/s
+[bench]   vs Old 10k Weights: +2 =2 -0 (75%)
+[gen] horizon=d12 | seen=68812 (buf=8812, saved=60000) | rate=95.7 pos/s
+[gen] Saved shard_000023.npz (10000 pos) | horizon=d12 | run_saved=70000 | rate=95.9 pos/s
+[gen] horizon=d12 | seen=70027 (buf=27, saved=70000) | rate=95.9 pos/s
+[gen] horizon=d12 | seen=70987 (buf=987, saved=70000) | rate=95.9 pos/s
+[bench]   vs SF-1320: +3 =1 -0 (88%)
+[gen] horizon=d12 | seen=71879 (buf=1879, saved=70000) | rate=95.8 pos/s
+[gen] horizon=d12 | seen=73125 (buf=3125, saved=70000) | rate=96.0 pos/s
+[gen] horizon=d12 | seen=74229 (buf=4229, saved=70000) | rate=96.1 pos/s
+[gen] horizon=d12 | seen=75115 (buf=5115, saved=70000) | rate=95.8 pos/s
+[bench]   vs SF-1600: +2 =1 -1 (62%)
+[gen] horizon=d12 | seen=76088 (buf=6088, saved=70000) | rate=95.8 pos/s
+[gen] horizon=d12 | seen=77069 (buf=7069, saved=70000) | rate=95.8 pos/s
+[gen] horizon=d12 | seen=78019 (buf=8019, saved=70000) | rate=95.7 pos/s
+[gen] horizon=d12 | seen=78985 (buf=8985, saved=70000) | rate=95.7 pos/s
+[bench]   vs SF-1900: +1 =2 -1 (50%)
+[gen] horizon=d12 | seen=79947 (buf=9947, saved=70000) | rate=95.5 pos/s
+[gen] Saved shard_000024.npz (10000 pos) | horizon=d12 | run_saved=80000 | rate=95.5 pos/s
+[gen] horizon=d12 | seen=81188 (buf=1188, saved=80000) | rate=95.9 pos/s
+[gen] horizon=d12 | seen=82215 (buf=2215, saved=80000) | rate=95.7 pos/s
+[gen] horizon=d12 | seen=83395 (buf=3395, saved=80000) | rate=96.0 pos/s
+[bench]   vs SF-2200: +1 =2 -1 (50%)
+[gen] horizon=d12 | seen=84673 (buf=4673, saved=80000) | rate=96.3 pos/s
+[gen] horizon=d12 | seen=85450 (buf=5450, saved=80000) | rate=96.0 pos/s
+[gen] horizon=d12 | seen=86523 (buf=6523, saved=80000) | rate=96.0 pos/s
+[gen] horizon=d12 | seen=87506 (buf=7506, saved=80000) | rate=96.0 pos/s
+[bench]   vs SF-2500: +0 =1 -3 (12%)
++------------------------------------------------------------------+
+| [BENCHMARK] Shards=22 | Budget=0.20s/mv | Elapsed=295.4s
+|   vs Old 10k Weights (same NEON search): +2 =2 -0 (75%)
+|   vs SF-1320: +3 =1 -0 (88%)
+|   vs SF-1600: +2 =1 -1 (62%)
+|   vs SF-1900: +1 =2 -1 (50%)
+|   vs SF-2200: +1 =2 -1 (50%)
+|   vs SF-2500: +0 =1 -3 (12%)
+|   ==> Estimated Strength (at 0.20s/mv): ~1930 Elo
++------------------------------------------------------------------+
+[gen] horizon=d12 | seen=88735 (buf=8735, saved=80000) | rate=96.3 pos/s
+[gen] Saved shard_000025.npz (10000 pos) | horizon=d12 | run_saved=90000 | rate=96.8 pos/s
+[gen] horizon=d12 | seen=90253 (buf=253, saved=90000) | rate=96.8 pos/s
+[gen] horizon=d12 | seen=91333 (buf=1333, saved=90000) | rate=96.9 pos/s
+[gen] horizon=d12 | seen=92622 (buf=2622, saved=90000) | rate=97.2 pos/s
+[gen] horizon=d12 | seen=93705 (buf=3705, saved=90000) | rate=97.3 pos/s
+[pipeline] 16:14:08 Shards ready (22 -> 26) — launching PyTorch MPS training round...
+[gen] horizon=d12 | seen=94889 (buf=4889, saved=90000) | rate=97.5 pos/s
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=42, best_val=0.01251)
+[train] Device=mps | shards=26 | train=227223 | val=11959 | epochs=+4
+[gen] horizon=d12 | seen=96039 (buf=6039, saved=90000) | rate=97.6 pos/s
+[train] ep=43 | N=239182 | tr_mse=0.00582 | val_mse=0.01449 | val_mae=150.6cp | 14.8s
+[gen] horizon=d12 | seen=96931 (buf=6931, saved=90000) | rate=97.5 pos/s
+[train] ep=44 | N=239182 | tr_mse=0.00497 | val_mse=0.01439 | val_mae=150.6cp | 12.8s
+[gen] horizon=d12 | seen=98003 (buf=8003, saved=90000) | rate=97.5 pos/s
+[train] ep=45 | N=239182 | tr_mse=0.00463 | val_mse=0.01433 | val_mae=150.2cp | 11.4s
+[gen] horizon=d12 | seen=99185 (buf=9185, saved=90000) | rate=97.7 pos/s
+[gen] Saved shard_000026.npz (10000 pos) | horizon=d12 | run_saved=100000 | rate=98.0 pos/s
+[train] ep=46 | N=239182 | tr_mse=0.00434 | val_mse=0.01485 | val_mae=153.6cp | 11.3s
+[gen] horizon=d12 | seen=100543 (buf=543, saved=100000) | rate=98.1 pos/s
+[gen] horizon=d12 | seen=101851 (buf=1851, saved=100000) | rate=98.4 pos/s
+[gen] horizon=d12 | seen=103052 (buf=3052, saved=100000) | rate=98.6 pos/s
+[gen] horizon=d12 | seen=104146 (buf=4146, saved=100000) | rate=98.6 pos/s
+[gen] horizon=d12 | seen=105190 (buf=5190, saved=100000) | rate=98.6 pos/s
+[gen] horizon=d12 | seen=106311 (buf=6311, saved=100000) | rate=98.7 pos/s
+[pipeline] 16:16:01 Shards ready (26 -> 27) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=46, best_val=0.01251)
+[train] Device=mps | shards=27 | train=236723 | val=12459 | epochs=+4
+[gen] horizon=d12 | seen=107278 (buf=7278, saved=100000) | rate=98.6 pos/s
+[gen] horizon=d12 | seen=108215 (buf=8215, saved=100000) | rate=98.4 pos/s
+[train] ep=47 | N=249182 | tr_mse=0.00446 | val_mse=0.01360 | val_mae=145.8cp | 14.9s
+[gen] horizon=d12 | seen=109131 (buf=9131, saved=100000) | rate=98.2 pos/s
+[train] ep=48 | N=249182 | tr_mse=0.00412 | val_mse=0.01368 | val_mae=147.2cp | 13.6s
+[gen] Saved shard_000027.npz (10000 pos) | horizon=d12 | run_saved=110000 | rate=98.4 pos/s
+[gen] horizon=d12 | seen=110382 (buf=382, saved=110000) | rate=98.5 pos/s
+[train] ep=49 | N=249182 | tr_mse=0.00394 | val_mse=0.01384 | val_mae=148.3cp | 13.4s
+[gen] horizon=d12 | seen=111342 (buf=1342, saved=110000) | rate=98.4 pos/s
+[train] ep=50 | N=249182 | tr_mse=0.00367 | val_mse=0.01361 | val_mae=147.1cp | 13.3s
+[gen] horizon=d12 | seen=112267 (buf=2267, saved=110000) | rate=98.3 pos/s
+[pipeline] 16:16:59 Running live Elo benchmark (vs old 10k + Stockfish-19 ladder)...
+[gen] horizon=d12 | seen=113450 (buf=3450, saved=110000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=114646 (buf=4646, saved=110000) | rate=98.4 pos/s
+[gen] horizon=d12 | seen=115680 (buf=5680, saved=110000) | rate=98.4 pos/s
+[gen] horizon=d12 | seen=116714 (buf=6714, saved=110000) | rate=98.4 pos/s
+[gen] horizon=d12 | seen=117600 (buf=7600, saved=110000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=118451 (buf=8451, saved=110000) | rate=98.2 pos/s
+[bench]   vs Old 10k Weights: +3 =1 -0 (88%)
+[gen] horizon=d12 | seen=119526 (buf=9526, saved=110000) | rate=98.2 pos/s
+[gen] Saved shard_000028.npz (10000 pos) | horizon=d12 | run_saved=120000 | rate=98.3 pos/s
+[gen] horizon=d12 | seen=120464 (buf=464, saved=120000) | rate=98.2 pos/s
+[gen] horizon=d12 | seen=121352 (buf=1352, saved=120000) | rate=98.1 pos/s
+[bench]   vs SF-1320: +4 =0 -0 (100%)
+[gen] horizon=d12 | seen=122580 (buf=2580, saved=120000) | rate=98.2 pos/s
+[gen] horizon=d12 | seen=123509 (buf=3509, saved=120000) | rate=98.1 pos/s
+[gen] horizon=d12 | seen=124635 (buf=4635, saved=120000) | rate=98.2 pos/s
+[gen] horizon=d12 | seen=125699 (buf=5699, saved=120000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=126798 (buf=6798, saved=120000) | rate=98.3 pos/s
+[bench]   vs SF-1600: +3 =0 -1 (75%)
+[gen] horizon=d12 | seen=127870 (buf=7870, saved=120000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=128907 (buf=8907, saved=120000) | rate=98.3 pos/s
+[gen] horizon=d12 | seen=129932 (buf=9932, saved=120000) | rate=98.3 pos/s
+[gen] Saved shard_000029.npz (10000 pos) | horizon=d12 | run_saved=130000 | rate=98.3 pos/s
+*** [horizon] STEPPED UP: d12 -> d14 (shard 30, ~300k+ positions) ***
+[bench]   vs SF-1900: +1 =2 -1 (50%)
+[gen] horizon=d14 | seen=130287 (buf=287, saved=130000) | rate=97.6 pos/s
+[gen] horizon=d14 | seen=130451 (buf=451, saved=130000) | rate=96.8 pos/s
+[gen] horizon=d14 | seen=130816 (buf=816, saved=130000) | rate=96.0 pos/s
+[gen] horizon=d14 | seen=131021 (buf=1021, saved=130000) | rate=95.4 pos/s
+[bench]   vs SF-2200: +2 =1 -1 (62%)
+[gen] horizon=d14 | seen=131229 (buf=1229, saved=130000) | rate=94.8 pos/s
+[gen] horizon=d14 | seen=131486 (buf=1486, saved=130000) | rate=94.1 pos/s
+[gen] horizon=d14 | seen=131707 (buf=1707, saved=130000) | rate=93.5 pos/s
+[gen] horizon=d14 | seen=131927 (buf=1927, saved=130000) | rate=92.7 pos/s
+[gen] horizon=d14 | seen=132196 (buf=2196, saved=130000) | rate=92.2 pos/s
+[bench]   vs SF-2500: +0 =1 -3 (12%)
++------------------------------------------------------------------+
+| [BENCHMARK] Shards=28 | Budget=0.20s/mv | Elapsed=292.8s
+|   vs Old 10k Weights (same NEON search): +3 =1 -0 (88%)
+|   vs SF-1320: +4 =0 -0 (100%)
+|   vs SF-1600: +3 =0 -1 (75%)
+|   vs SF-1900: +1 =2 -1 (50%)
+|   vs SF-2200: +2 =1 -1 (62%)
+|   vs SF-2500: +0 =1 -3 (12%)
+|   ==> Estimated Strength (at 0.20s/mv): ~1993 Elo
++------------------------------------------------------------------+
+[gen] horizon=d14 | seen=132425 (buf=2425, saved=130000) | rate=91.7 pos/s
+[gen] horizon=d14 | seen=132750 (buf=2750, saved=130000) | rate=91.0 pos/s
+[gen] horizon=d14 | seen=133071 (buf=3071, saved=130000) | rate=90.5 pos/s
+[gen] horizon=d14 | seen=133369 (buf=3369, saved=130000) | rate=89.9 pos/s
+[gen] horizon=d14 | seen=133611 (buf=3611, saved=130000) | rate=89.4 pos/s
+[pipeline] 16:22:52 Shards ready (27 -> 30) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=50, best_val=0.01251)
+[train] Device=mps | shards=30 | train=265223 | val=13959 | epochs=+4
+[gen] horizon=d14 | seen=133930 (buf=3930, saved=130000) | rate=88.9 pos/s
+[train] ep=51 | N=279182 | tr_mse=0.00474 | val_mse=0.01388 | val_mae=153.4cp | 16.0s
+[gen] horizon=d14 | seen=134008 (buf=4008, saved=130000) | rate=88.3 pos/s
+[train] ep=52 | N=279182 | tr_mse=0.00412 | val_mse=0.01406 | val_mae=155.5cp | 15.1s
+[gen] horizon=d14 | seen=134249 (buf=4249, saved=130000) | rate=87.8 pos/s
+[gen] horizon=d14 | seen=134512 (buf=4512, saved=130000) | rate=87.3 pos/s
+[train] ep=53 | N=279182 | tr_mse=0.00378 | val_mse=0.01413 | val_mae=154.7cp | 14.8s
+[gen] horizon=d14 | seen=134865 (buf=4865, saved=130000) | rate=86.8 pos/s
+[train] ep=54 | N=279182 | tr_mse=0.00360 | val_mse=0.01453 | val_mae=157.1cp | 14.7s
+[gen] horizon=d14 | seen=135059 (buf=5059, saved=130000) | rate=86.4 pos/s
+[gen] horizon=d14 | seen=135313 (buf=5313, saved=130000) | rate=85.9 pos/s
+[gen] horizon=d14 | seen=135657 (buf=5657, saved=130000) | rate=85.5 pos/s
+[gen] horizon=d14 | seen=135850 (buf=5850, saved=130000) | rate=85.0 pos/s
+[gen] horizon=d14 | seen=136179 (buf=6179, saved=130000) | rate=84.7 pos/s
+[gen] horizon=d14 | seen=136564 (buf=6564, saved=130000) | rate=84.1 pos/s
+[gen] horizon=d14 | seen=136842 (buf=6842, saved=130000) | rate=83.7 pos/s
+[gen] horizon=d14 | seen=137059 (buf=7059, saved=130000) | rate=83.3 pos/s
+[gen] horizon=d14 | seen=137293 (buf=7293, saved=130000) | rate=82.7 pos/s
+[gen] horizon=d14 | seen=137688 (buf=7688, saved=130000) | rate=82.3 pos/s
+[gen] horizon=d14 | seen=137992 (buf=7992, saved=130000) | rate=82.0 pos/s
+[gen] horizon=d14 | seen=138094 (buf=8094, saved=130000) | rate=81.6 pos/s
+[gen] horizon=d14 | seen=138513 (buf=8513, saved=130000) | rate=81.2 pos/s
+[gen] horizon=d14 | seen=138854 (buf=8854, saved=130000) | rate=80.8 pos/s
+[gen] horizon=d14 | seen=139113 (buf=9113, saved=130000) | rate=80.4 pos/s
+[gen] horizon=d14 | seen=139384 (buf=9384, saved=130000) | rate=79.9 pos/s
+[gen] horizon=d14 | seen=139826 (buf=9826, saved=130000) | rate=79.7 pos/s
+[gen] Saved shard_000030.npz (10000 pos) | horizon=d14 | run_saved=140000 | rate=79.4 pos/s
+[gen] horizon=d14 | seen=140147 (buf=147, saved=140000) | rate=79.3 pos/s
+[gen] horizon=d14 | seen=140433 (buf=433, saved=140000) | rate=79.0 pos/s
+[gen] horizon=d14 | seen=140538 (buf=538, saved=140000) | rate=78.6 pos/s
+[pipeline] 16:27:55 Shards ready (30 -> 31) — launching PyTorch MPS training round...
+[gen] horizon=d14 | seen=140910 (buf=910, saved=140000) | rate=78.3 pos/s
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=54, best_val=0.01251)
+[train] Device=mps | shards=31 | train=274723 | val=14459 | epochs=+4
+[gen] horizon=d14 | seen=141074 (buf=1074, saved=140000) | rate=77.8 pos/s
+[train] ep=55 | N=289182 | tr_mse=0.00374 | val_mse=0.01707 | val_mae=163.3cp | 16.1s
+[gen] horizon=d14 | seen=141436 (buf=1436, saved=140000) | rate=77.6 pos/s
+[train] ep=56 | N=289182 | tr_mse=0.00345 | val_mse=0.01669 | val_mae=163.8cp | 14.8s
+[gen] horizon=d14 | seen=141687 (buf=1687, saved=140000) | rate=77.1 pos/s
+[train] ep=57 | N=289182 | tr_mse=0.00329 | val_mse=0.01667 | val_mae=164.2cp | 15.0s
+[gen] horizon=d14 | seen=141946 (buf=1946, saved=140000) | rate=76.7 pos/s
+[gen] horizon=d14 | seen=142203 (buf=2203, saved=140000) | rate=76.4 pos/s
+[train] ep=58 | N=289182 | tr_mse=0.00311 | val_mse=0.01723 | val_mae=165.0cp | 15.0s
+[gen] horizon=d14 | seen=142548 (buf=2548, saved=140000) | rate=76.1 pos/s
+[gen] horizon=d14 | seen=142876 (buf=2876, saved=140000) | rate=75.6 pos/s
+[gen] horizon=d14 | seen=143190 (buf=3190, saved=140000) | rate=75.2 pos/s
+[gen] horizon=d14 | seen=143497 (buf=3497, saved=140000) | rate=74.8 pos/s
+[gen] horizon=d14 | seen=143761 (buf=3761, saved=140000) | rate=74.5 pos/s
+[gen] horizon=d14 | seen=144068 (buf=4068, saved=140000) | rate=74.2 pos/s
+[gen] horizon=d14 | seen=144391 (buf=4391, saved=140000) | rate=73.8 pos/s
+[gen] horizon=d14 | seen=144693 (buf=4693, saved=140000) | rate=73.6 pos/s
+[gen] horizon=d14 | seen=145007 (buf=5007, saved=140000) | rate=73.3 pos/s
+[gen] horizon=d14 | seen=145241 (buf=5241, saved=140000) | rate=73.0 pos/s
+[gen] horizon=d14 | seen=145529 (buf=5529, saved=140000) | rate=72.7 pos/s
+[gen] horizon=d14 | seen=145794 (buf=5794, saved=140000) | rate=72.4 pos/s
+[gen] horizon=d14 | seen=146042 (buf=6042, saved=140000) | rate=72.1 pos/s
+[gen] horizon=d14 | seen=146390 (buf=6390, saved=140000) | rate=71.9 pos/s
+[gen] horizon=d14 | seen=146547 (buf=6547, saved=140000) | rate=71.6 pos/s
+[gen] horizon=d14 | seen=146801 (buf=6801, saved=140000) | rate=71.3 pos/s
+[gen] horizon=d14 | seen=147191 (buf=7191, saved=140000) | rate=71.0 pos/s
+[gen] horizon=d14 | seen=147528 (buf=7528, saved=140000) | rate=70.8 pos/s
+[gen] horizon=d14 | seen=147787 (buf=7787, saved=140000) | rate=70.5 pos/s
+[gen] horizon=d14 | seen=148137 (buf=8137, saved=140000) | rate=70.1 pos/s
+[gen] horizon=d14 | seen=148462 (buf=8462, saved=140000) | rate=69.8 pos/s
+[gen] horizon=d14 | seen=148938 (buf=8938, saved=140000) | rate=69.7 pos/s
+[gen] horizon=d14 | seen=149132 (buf=9132, saved=140000) | rate=69.4 pos/s
+[gen] horizon=d14 | seen=149397 (buf=9397, saved=140000) | rate=69.1 pos/s
+[gen] horizon=d14 | seen=149628 (buf=9628, saved=140000) | rate=68.8 pos/s
+[gen] Saved shard_000031.npz (10000 pos) | horizon=d14 | run_saved=150000 | rate=68.7 pos/s
+[gen] horizon=d14 | seen=150046 (buf=46, saved=150000) | rate=68.6 pos/s
+[gen] horizon=d14 | seen=150465 (buf=465, saved=150000) | rate=68.4 pos/s
+[gen] horizon=d14 | seen=150700 (buf=700, saved=150000) | rate=68.2 pos/s
+[gen] horizon=d14 | seen=151074 (buf=1074, saved=150000) | rate=68.1 pos/s
+[pipeline] 16:34:59 Shards ready (31 -> 32) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=58, best_val=0.01251)
+[train] Device=mps | shards=32 | train=284223 | val=14959 | epochs=+4
+[gen] horizon=d14 | seen=151184 (buf=1184, saved=150000) | rate=67.7 pos/s
+[train] ep=59 | N=299182 | tr_mse=0.00338 | val_mse=0.01685 | val_mae=161.9cp | 16.1s
+[gen] horizon=d14 | seen=151423 (buf=1423, saved=150000) | rate=67.5 pos/s
+[gen] horizon=d14 | seen=151700 (buf=1700, saved=150000) | rate=67.3 pos/s
+[train] ep=60 | N=299182 | tr_mse=0.00302 | val_mse=0.01712 | val_mae=164.3cp | 15.1s
+[gen] horizon=d14 | seen=151955 (buf=1955, saved=150000) | rate=67.1 pos/s
+[train] ep=61 | N=299182 | tr_mse=0.00289 | val_mse=0.01716 | val_mae=163.5cp | 15.3s
+[gen] horizon=d14 | seen=152116 (buf=2116, saved=150000) | rate=66.9 pos/s
+[gen] horizon=d14 | seen=152432 (buf=2432, saved=150000) | rate=66.7 pos/s
+[train] ep=62 | N=299182 | tr_mse=0.00274 | val_mse=0.01714 | val_mae=164.0cp | 15.1s
+[pipeline] 16:36:04 Running live Elo benchmark (vs old 10k + Stockfish-19 ladder)...
+[gen] horizon=d14 | seen=152597 (buf=2597, saved=150000) | rate=66.4 pos/s
+[gen] horizon=d14 | seen=152874 (buf=2874, saved=150000) | rate=66.2 pos/s
+[gen] horizon=d14 | seen=153019 (buf=3019, saved=150000) | rate=66.0 pos/s
+[gen] horizon=d14 | seen=153281 (buf=3281, saved=150000) | rate=65.8 pos/s
+[gen] horizon=d14 | seen=153530 (buf=3530, saved=150000) | rate=65.6 pos/s
+[gen] horizon=d14 | seen=153765 (buf=3765, saved=150000) | rate=65.2 pos/s
+[bench]   vs Old 10k Weights: +1 =3 -0 (62%)
+[gen] horizon=d14 | seen=153963 (buf=3963, saved=150000) | rate=64.8 pos/s
+[gen] horizon=d14 | seen=154452 (buf=4452, saved=150000) | rate=64.5 pos/s
+[bench]   vs SF-1320: +4 =0 -0 (100%)
+[gen] horizon=d14 | seen=154741 (buf=4741, saved=150000) | rate=64.2 pos/s
+[gen] horizon=d14 | seen=154920 (buf=4920, saved=150000) | rate=63.9 pos/s
+[gen] horizon=d14 | seen=155110 (buf=5110, saved=150000) | rate=63.7 pos/s
+[gen] horizon=d14 | seen=155369 (buf=5369, saved=150000) | rate=63.5 pos/s
+[bench]   vs SF-1600: +1 =2 -1 (50%)
+[gen] horizon=d14 | seen=155574 (buf=5574, saved=150000) | rate=63.1 pos/s
+[gen] horizon=d14 | seen=155911 (buf=5911, saved=150000) | rate=62.9 pos/s
+[gen] horizon=d14 | seen=156154 (buf=6154, saved=150000) | rate=62.7 pos/s
+[gen] horizon=d14 | seen=156426 (buf=6426, saved=150000) | rate=62.5 pos/s
+[bench]   vs SF-1900: +2 =1 -1 (62%)
+[gen] horizon=d14 | seen=156589 (buf=6589, saved=150000) | rate=62.3 pos/s
+[gen] horizon=d14 | seen=156847 (buf=6847, saved=150000) | rate=62.2 pos/s
+[gen] horizon=d14 | seen=157101 (buf=7101, saved=150000) | rate=61.9 pos/s
+[bench]   vs SF-2200: +2 =0 -2 (50%)
+[gen] horizon=d14 | seen=157272 (buf=7272, saved=150000) | rate=61.7 pos/s
+[gen] horizon=d14 | seen=157472 (buf=7472, saved=150000) | rate=61.5 pos/s
+[gen] horizon=d14 | seen=157662 (buf=7662, saved=150000) | rate=61.4 pos/s
+[gen] horizon=d14 | seen=157865 (buf=7865, saved=150000) | rate=61.2 pos/s
+[gen] horizon=d14 | seen=158204 (buf=8204, saved=150000) | rate=61.0 pos/s
+[bench]   vs SF-2500: +0 =2 -2 (25%)
+[gen] horizon=d14 | seen=158459 (buf=8459, saved=150000) | rate=60.8 pos/s
+[gen] horizon=d14 | seen=158804 (buf=8804, saved=150000) | rate=60.6 pos/s
+[bench]   vs SF-2800: +0 =2 -2 (25%)
++------------------------------------------------------------------+
+| [BENCHMARK] Shards=32 | Budget=0.20s/mv | Elapsed=342.6s
+|   vs Old 10k Weights (same NEON search): +1 =3 -0 (62%)
+|   vs SF-1320: +4 =0 -0 (100%)
+|   vs SF-1600: +1 =2 -1 (50%)
+|   vs SF-1900: +2 =1 -1 (62%)
+|   vs SF-2200: +2 =0 -2 (50%)
+|   vs SF-2500: +0 =2 -2 (25%)
+|   vs SF-2800: +0 =2 -2 (25%)
+|   ==> Estimated Strength (at 0.20s/mv): ~2141 Elo
++------------------------------------------------------------------+
+[gen] horizon=d14 | seen=159166 (buf=9166, saved=150000) | rate=60.4 pos/s
+[gen] horizon=d14 | seen=159554 (buf=9554, saved=150000) | rate=60.2 pos/s
+[gen] horizon=d14 | seen=159844 (buf=9844, saved=150000) | rate=60.1 pos/s
+[gen] Saved shard_000032.npz (10000 pos) | horizon=d14 | run_saved=160000 | rate=60.1 pos/s
+[gen] horizon=d14 | seen=160170 (buf=170, saved=160000) | rate=60.0 pos/s
+[gen] horizon=d14 | seen=160589 (buf=589, saved=160000) | rate=59.8 pos/s
+[pipeline] 16:42:47 Shards ready (32 -> 33) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=62, best_val=0.01251)
+[train] Device=mps | shards=33 | train=293723 | val=15459 | epochs=+4
+[gen] horizon=d14 | seen=160839 (buf=839, saved=160000) | rate=59.5 pos/s
+[train] ep=63 | N=309182 | tr_mse=0.00305 | val_mse=0.01723 | val_mae=163.8cp | 17.4s
+[gen] horizon=d14 | seen=161116 (buf=1116, saved=160000) | rate=59.3 pos/s
+[train] ep=64 | N=309182 | tr_mse=0.00280 | val_mse=0.01692 | val_mae=163.3cp | 16.5s
+[gen] horizon=d14 | seen=161529 (buf=1529, saved=160000) | rate=59.2 pos/s
+[gen] horizon=d14 | seen=161580 (buf=1580, saved=160000) | rate=58.9 pos/s
+[train] ep=65 | N=309182 | tr_mse=0.00261 | val_mse=0.01730 | val_mae=167.0cp | 17.9s
+[gen] horizon=d14 | seen=161951 (buf=1951, saved=160000) | rate=58.8 pos/s
+[train] ep=66 | N=309182 | tr_mse=0.00247 | val_mse=0.01736 | val_mae=165.6cp | 15.8s
+[gen] horizon=d14 | seen=162209 (buf=2209, saved=160000) | rate=58.6 pos/s
+[gen] horizon=d14 | seen=162400 (buf=2400, saved=160000) | rate=58.4 pos/s
+[gen] horizon=d14 | seen=162625 (buf=2625, saved=160000) | rate=58.3 pos/s
+[gen] horizon=d14 | seen=162938 (buf=2938, saved=160000) | rate=58.2 pos/s
+[gen] horizon=d14 | seen=163153 (buf=3153, saved=160000) | rate=58.0 pos/s
+[gen] horizon=d14 | seen=163384 (buf=3384, saved=160000) | rate=57.9 pos/s
+[gen] horizon=d14 | seen=163653 (buf=3653, saved=160000) | rate=57.7 pos/s
+[gen] horizon=d14 | seen=164022 (buf=4022, saved=160000) | rate=57.7 pos/s
+[gen] horizon=d14 | seen=164175 (buf=4175, saved=160000) | rate=57.5 pos/s
+[gen] horizon=d14 | seen=164521 (buf=4521, saved=160000) | rate=57.4 pos/s
+[gen] horizon=d14 | seen=164839 (buf=4839, saved=160000) | rate=57.2 pos/s
+[gen] horizon=d14 | seen=165338 (buf=5338, saved=160000) | rate=57.1 pos/s
+[gen] horizon=d14 | seen=165613 (buf=5613, saved=160000) | rate=56.9 pos/s
+[gen] horizon=d14 | seen=165780 (buf=5780, saved=160000) | rate=56.8 pos/s
+[gen] horizon=d14 | seen=166163 (buf=6163, saved=160000) | rate=56.7 pos/s
+[gen] horizon=d14 | seen=166438 (buf=6438, saved=160000) | rate=56.6 pos/s
+[gen] horizon=d14 | seen=166761 (buf=6761, saved=160000) | rate=56.5 pos/s
+[gen] horizon=d14 | seen=167051 (buf=7051, saved=160000) | rate=56.2 pos/s
+[gen] horizon=d14 | seen=167381 (buf=7381, saved=160000) | rate=56.1 pos/s
+[gen] horizon=d14 | seen=167728 (buf=7728, saved=160000) | rate=56.0 pos/s
+[gen] horizon=d14 | seen=167968 (buf=7968, saved=160000) | rate=55.9 pos/s
+[gen] horizon=d14 | seen=168324 (buf=8324, saved=160000) | rate=55.7 pos/s
+[gen] horizon=d14 | seen=168616 (buf=8616, saved=160000) | rate=55.6 pos/s
+[gen] horizon=d14 | seen=168905 (buf=8905, saved=160000) | rate=55.5 pos/s
+[gen] horizon=d14 | seen=169299 (buf=9299, saved=160000) | rate=55.4 pos/s
+[gen] horizon=d14 | seen=169606 (buf=9606, saved=160000) | rate=55.2 pos/s
+[gen] horizon=d14 | seen=169847 (buf=9847, saved=160000) | rate=55.1 pos/s
+[gen] Saved shard_000033.npz (10000 pos) | horizon=d14 | run_saved=170000 | rate=55.1 pos/s
+[gen] horizon=d14 | seen=170143 (buf=143, saved=170000) | rate=55.0 pos/s
+[gen] horizon=d14 | seen=170327 (buf=327, saved=170000) | rate=54.8 pos/s
+[gen] horizon=d14 | seen=170731 (buf=731, saved=170000) | rate=54.7 pos/s
+[pipeline] 16:49:58 Shards ready (33 -> 34) — launching PyTorch MPS training round...
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=66, best_val=0.01251)
+[train] Device=mps | shards=34 | train=303223 | val=15959 | epochs=+4
+[gen] horizon=d14 | seen=170880 (buf=880, saved=170000) | rate=54.6 pos/s
+[train] ep=67 | N=319182 | tr_mse=0.00280 | val_mse=0.01676 | val_mae=168.5cp | 19.1s
+[gen] horizon=d14 | seen=171259 (buf=1259, saved=170000) | rate=54.4 pos/s
+[train] ep=68 | N=319182 | tr_mse=0.00254 | val_mse=0.01752 | val_mae=176.1cp | 17.6s
+[gen] horizon=d14 | seen=171484 (buf=1484, saved=170000) | rate=54.3 pos/s
+[train] ep=69 | N=319182 | tr_mse=0.00252 | val_mse=0.01927 | val_mae=188.5cp | 17.6s
+[gen] horizon=d14 | seen=171799 (buf=1799, saved=170000) | rate=54.0 pos/s
+[train] ep=70 | N=319182 | tr_mse=0.00236 | val_mse=0.01688 | val_mae=168.7cp | 17.3s
+[gen] horizon=d14 | seen=172112 (buf=2112, saved=170000) | rate=53.8 pos/s
+[gen] horizon=d14 | seen=172353 (buf=2353, saved=170000) | rate=53.6 pos/s
+[gen] horizon=d14 | seen=172498 (buf=2498, saved=170000) | rate=53.5 pos/s
+[gen] horizon=d14 | seen=172627 (buf=2627, saved=170000) | rate=53.4 pos/s
+[gen] horizon=d14 | seen=172809 (buf=2809, saved=170000) | rate=53.2 pos/s
+[gen] horizon=d14 | seen=173083 (buf=3083, saved=170000) | rate=53.1 pos/s
+[gen] horizon=d14 | seen=173278 (buf=3278, saved=170000) | rate=52.9 pos/s
+[gen] horizon=d14 | seen=173453 (buf=3453, saved=170000) | rate=52.8 pos/s
+[gen] horizon=d14 | seen=173766 (buf=3766, saved=170000) | rate=52.7 pos/s
+[gen] horizon=d14 | seen=173998 (buf=3998, saved=170000) | rate=52.5 pos/s
+[gen] horizon=d14 | seen=174211 (buf=4211, saved=170000) | rate=52.4 pos/s
+[gen] horizon=d14 | seen=174450 (buf=4450, saved=170000) | rate=52.2 pos/s
+[gen] horizon=d14 | seen=174562 (buf=4562, saved=170000) | rate=40.7 pos/s
+[gen] horizon=d14 | seen=174663 (buf=4663, saved=170000) | rate=40.7 pos/s
+[gen] horizon=d14 | seen=174695 (buf=4695, saved=170000) | rate=33.0 pos/s
+[gen] horizon=d14 | seen=174747 (buf=4747, saved=170000) | rate=32.1 pos/s
+[gen] horizon=d14 | seen=174983 (buf=4983, saved=170000) | rate=32.0 pos/s
+[gen] horizon=d14 | seen=175111 (buf=5111, saved=170000) | rate=32.0 pos/s
+[gen] horizon=d14 | seen=175197 (buf=5197, saved=170000) | rate=31.9 pos/s
+[gen] horizon=d14 | seen=175259 (buf=5259, saved=170000) | rate=30.1 pos/s
+[gen] horizon=d14 | seen=175414 (buf=5414, saved=170000) | rate=30.0 pos/s
+[gen] horizon=d14 | seen=175610 (buf=5610, saved=170000) | rate=30.0 pos/s
+[gen] horizon=d14 | seen=175709 (buf=5709, saved=170000) | rate=28.1 pos/s
+[gen] horizon=d14 | seen=175837 (buf=5837, saved=170000) | rate=28.1 pos/s
+[gen] horizon=d14 | seen=176114 (buf=6114, saved=170000) | rate=28.1 pos/s
+[gen] horizon=d14 | seen=176150 (buf=6150, saved=170000) | rate=28.0 pos/s
+[gen] horizon=d14 | seen=176270 (buf=6270, saved=170000) | rate=28.0 pos/s
+[gen] horizon=d14 | seen=176511 (buf=6511, saved=170000) | rate=28.0 pos/s
+[gen] horizon=d14 | seen=176643 (buf=6643, saved=170000) | rate=27.9 pos/s
+[gen] horizon=d14 | seen=176865 (buf=6865, saved=170000) | rate=27.9 pos/s
+[gen] horizon=d14 | seen=177078 (buf=7078, saved=170000) | rate=27.9 pos/s
+[gen] horizon=d14 | seen=177295 (buf=7295, saved=170000) | rate=27.9 pos/s
+[gen] horizon=d14 | seen=177566 (buf=7566, saved=170000) | rate=27.8 pos/s
+[gen] horizon=d14 | seen=177814 (buf=7814, saved=170000) | rate=27.8 pos/s
+[gen] horizon=d14 | seen=177949 (buf=7949, saved=170000) | rate=27.8 pos/s
+[gen] horizon=d14 | seen=178262 (buf=8262, saved=170000) | rate=27.8 pos/s
+[gen] horizon=d14 | seen=178405 (buf=8405, saved=170000) | rate=27.7 pos/s
+[gen] horizon=d14 | seen=178580 (buf=8580, saved=170000) | rate=27.7 pos/s
+[gen] horizon=d14 | seen=178933 (buf=8933, saved=170000) | rate=27.7 pos/s
+[gen] horizon=d14 | seen=179184 (buf=9184, saved=170000) | rate=27.7 pos/s
+[gen] horizon=d14 | seen=179330 (buf=9330, saved=170000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=179462 (buf=9462, saved=170000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=179735 (buf=9735, saved=170000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=179901 (buf=9901, saved=170000) | rate=27.6 pos/s
+[gen] Saved shard_000034.npz (10000 pos) | horizon=d14 | run_saved=180000 | rate=27.6 pos/s
+[gen] horizon=d14 | seen=180292 (buf=292, saved=180000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=180532 (buf=532, saved=180000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=180851 (buf=851, saved=180000) | rate=27.6 pos/s
+[gen] horizon=d14 | seen=181049 (buf=1049, saved=180000) | rate=27.5 pos/s
+[pipeline] 17:47:31 Stopping generator PID=52655...
+[pipeline] 17:47:31 Shards ready (34 -> 35) — launching PyTorch MPS training round...
+[gen] Saved shard_000035.npz (1062 pos) | horizon=d14 | run_saved=181062 | rate=27.5 pos/s
+[gen] Stopped cleanly. Saved this run: 181062
+[train] Resumed from /Users/rwilson/Dropbox/dev/chess_retrain/checkpoints/latest.pt (epoch=70, best_val=0.01251)
+[train] Device=mps | shards=36 | train=313732 | val=16512 | epochs=+4
+[pipeline] 17:47:41 Stopping generator PID=52655...

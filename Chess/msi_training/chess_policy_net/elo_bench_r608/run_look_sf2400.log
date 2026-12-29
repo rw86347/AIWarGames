@@ -1,0 +1,18 @@
+loaded round=608 step=649904
+  [1/16] SF2400 Italian          net=W -> win (checkmate, 99 plies, avg sims 82, avg t 1.59s) t=77s
+  [2/16] SF2400 Italian          net=B -> win (checkmate, 68 plies, avg sims 90, avg t 1.58s) t=128s
+  [3/16] SF2400 Ruy Lopez        net=W -> win (checkmate, 105 plies, avg sims 100, avg t 1.58s) t=209s
+  [4/16] SF2400 Ruy Lopez        net=B -> win (checkmate, 100 plies, avg sims 104, avg t 1.58s) t=286s
+  [5/16] SF2400 Sicilian Najdorf net=W -> win (checkmate, 129 plies, avg sims 76, avg t 1.59s) t=385s
+  [6/16] SF2400 Sicilian Najdorf net=B -> draw (threefold_repetition, 91 plies, avg sims 68, avg t 1.59s) t=451s
+  [7/16] SF2400 Sicilian Open    net=W -> win (checkmate, 55 plies, avg sims 78, avg t 1.57s) t=488s
+  [8/16] SF2400 Sicilian Open    net=B -> win (checkmate, 58 plies, avg sims 80, avg t 1.58s) t=527s
+  [9/16] SF2400 French           net=W -> win (checkmate, 81 plies, avg sims 74, avg t 1.58s) t=589s
+  [10/16] SF2400 French           net=B -> win (checkmate, 114 plies, avg sims 74, avg t 1.58s) t=678s
+  [11/16] SF2400 Caro-Kann        net=W -> loss (checkmate, 54 plies, avg sims 86, avg t 1.58s) t=715s
+  [12/16] SF2400 Caro-Kann        net=B -> win (checkmate, 92 plies, avg sims 76, avg t 1.59s) t=784s
+  [13/16] SF2400 QGD              net=W -> win (checkmate, 89 plies, avg sims 70, avg t 1.58s) t=851s
+  [14/16] SF2400 QGD              net=B -> draw (threefold_repetition, 88 plies, avg sims 69, avg t 1.57s) t=916s
+  [15/16] SF2400 Slav             net=W -> draw (threefold_repetition, 161 plies, avg sims 71, avg t 1.59s) t=1043s
+  [16/16] SF2400 Slav             net=B -> win (checkmate, 70 plies, avg sims 85, avg t 1.59s) t=1094s
+SUMMARY look SF2400: +12 =3 -1 score=84.4% games=16 elapsed=1094s
