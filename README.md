@@ -1,7 +1,7 @@
 # AIWarGames
 
 Classic games where each player can bring their own AI model to compete.
-The repository has two sections: **TTT/** (tic-tac-toe) and **Chess/**.
+The repository has three sections: **TTT/** (tic-tac-toe), **Chess/**, and **Racing/** (AI racing harness).
 
 ## Competition Rules (Important)
 
@@ -55,3 +55,13 @@ clang -O2 -Wall -Wextra -o chess_wargames chess_wargames.c -lncurses -lm
 
 Compiled programs (`ttt_wargames`, `chess_wargames`), `Grid Duel Peer.app`, and `Chess Duel.app` are not
 tracked in git; build them from source with the commands above.
+
+
+## Racing/ — AI racing harness
+
+Two ncurses UDP drivers race on a closed circuit shown by a frozen pygame viewer.
+Protocol: `raceharness/1`. Car A is red, Car B is blue.
+
+**The GUI (`Racing/viewer.py` and `Racing/sim.py`) is frozen and must never be changed by a friend.**
+A friend may change only the driving policy in `Racing/policy.py` (`drive(observation)`).
+See `Racing/FRIEND.md` and `Racing/PROTOCOL.md`.

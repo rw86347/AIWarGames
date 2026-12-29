@@ -1,0 +1,5 @@
+pygame>=2.5
+numpy>=1.24
+pillow>=10.0
+panda3d>=1.10.14
+metadrive-simulator>=0.4.2
