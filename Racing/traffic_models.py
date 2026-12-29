@@ -439,54 +439,18 @@ def _fix_pbr_for_fixed_function(root, glossy=True, tint_rgb=None, use_shader=Tru
             gn.setGeomState(i, state)
 
 
-# ---------------------------------------------------------------- seated riders (for bike-only GLBs)
-def _add_seated_rider(root, kind="motorcycle"):
-    """Add a realistic seated rider with helmet so motorcycle/bicycle aren't riderless."""
+# ---------------------------------------------------------------- seated human riders
+def _add_seated_rider(root, kind, loader):
+    """Attach a pre-posed human mesh in the vehicle's metre-based coordinates."""
+    fpath = os.path.join(_assets_dir("hd_pack"), kind + "_rider.glb")
+    human = loader.loadModel(Filename.fromOsSpecific(fpath))
+    if human is None:
+        raise FileNotFoundError("Could not load rider model: " + fpath)
     rider = root.attachNewNode("seated_rider")
-    if kind == "motorcycle":
-        jacket = (0.14, 0.16, 0.20, 1.0)
-        pants = (0.16, 0.20, 0.30, 1.0)
-        helmet = (0.86, 0.16, 0.14, 1.0)
-        visor = (0.04, 0.06, 0.10, 1.0)
-        # Torso leaning slightly forward toward handlebars (+Y)
-        torso = make_box("r_torso", 0.36, 0.24, 0.50, jacket, center=(0.0, -0.10, 1.02))
-        torso.setP(-18.0)
-        torso.reparentTo(rider)
-        # Helmeted head
-        head = make_cylinder("r_head", 0.13, 0.24, helmet, axis="z", segs=14, center=(0.0, 0.02, 1.38), glossy=True)
-        head.reparentTo(rider)
-        vis = make_box("r_visor", 0.22, 0.10, 0.09, visor, center=(0.0, 0.11, 1.39), glossy=True)
-        vis.reparentTo(rider)
-        # Arms reaching forward to handlebars
-        for sx in (-0.21, 0.21):
-            arm = make_cylinder("r_arm", 0.055, 0.46, jacket, axis="y", segs=10, center=(sx, 0.16, 1.06))
-            arm.setP(-14.0)
-            arm.reparentTo(rider)
-        # Legs astride seat
-        for sx in (-0.17, 0.17):
-            thigh = make_cylinder("r_thigh", 0.075, 0.38, pants, axis="y", segs=10, center=(sx, -0.04, 0.72))
-            thigh.setP(-22.0)
-            thigh.reparentTo(rider)
-            shin = make_cylinder("r_shin", 0.06, 0.40, (0.10, 0.10, 0.12, 1.0), axis="z", segs=10, center=(sx, 0.06, 0.46))
-            shin.reparentTo(rider)
-    else:
-        shirt = (0.16, 0.52, 0.78, 1.0)
-        shorts = (0.18, 0.20, 0.24, 1.0)
-        skin = (0.86, 0.68, 0.54, 1.0)
-        helmet = (0.94, 0.78, 0.12, 1.0)
-        torso = make_box("c_torso", 0.32, 0.22, 0.48, shirt, center=(0.0, -0.14, 1.18))
-        torso.setP(-16.0)
-        torso.reparentTo(rider)
-        head = make_cylinder("c_head", 0.105, 0.20, skin, axis="z", segs=12, center=(0.0, -0.02, 1.50))
-        head.reparentTo(rider)
-        helm = make_cylinder("c_helm", 0.12, 0.11, helmet, axis="z", segs=12, center=(0.0, -0.02, 1.58), glossy=True)
-        helm.reparentTo(rider)
-        for sx in (-0.18, 0.18):
-            arm = make_cylinder("c_arm", 0.045, 0.44, skin, axis="y", segs=8, center=(sx, 0.10, 1.16))
-            arm.setP(-22.0)
-            arm.reparentTo(rider)
-            leg = make_cylinder("c_leg", 0.055, 0.54, shorts, axis="z", segs=8, center=(sx * 0.72, -0.12, 0.68))
-            leg.reparentTo(rider)
+    # Baked at realistic adult height; independent of vehicle scaling and paint.
+    _fix_pbr_for_fixed_function(human, glossy=False, tint_rgb=None, use_shader=True)
+    human.reparentTo(rider)
+    human.setH(180.0)
     return rider
 
 
@@ -555,7 +519,7 @@ def _load_vehicle_proto(loader, cache_key, filepath, target_L, target_W, target_
     proto = NodePath("proto_" + cache_key)
     _fit_to_dimensions(m, proto, target_L, target_W, target_H, heading=heading)
     if rider_kind:
-        _add_seated_rider(proto, kind=rider_kind)
+        _add_seated_rider(proto, kind=rider_kind, loader=loader)
     attach_contact_shadow(proto, target_W, target_L)
     _PROTO_CACHE[key] = proto
     return proto
