@@ -24,7 +24,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import protocol as P  # FROZEN
-from sim import Race, DT, LAPS_TO_WIN, TRAFFIC_PLAN
+from sim import Race, DT, LAPS_TO_WIN, TRAFFIC_PLAN, DEFAULT_YELLOW_CARS, MAX_YELLOW_CARS, clamp_yellow_cars
 from scene3d import Scene3D
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -55,6 +55,10 @@ def parse_args(argv=None):
     ap.add_argument("--screenshot-every", type=float, default=15.0, help="race seconds between screenshots")
     ap.add_argument("--log", default=None, help="JSON lines event log")
     ap.add_argument("--hold", type=float, default=3.0, help="seconds to show checkered flag before looping/exiting")
+    ap.add_argument("--yellow-cars", type=int, default=DEFAULT_YELLOW_CARS,
+                    help="number of yellow traffic cars (0-%d, default %d); can also be set in the GUI before START. "
+                         "A box truck, semi, pickup, motorcycle, bicycle and person are always added to the mix."
+                         % (MAX_YELLOW_CARS, DEFAULT_YELLOW_CARS))
     return ap.parse_args(argv)
 
 
@@ -68,7 +72,8 @@ def _rgb_to_jpeg_bytes(arr, quality=58):
 class Viewer:
     def __init__(self, args):
         self.args = args
-        self.race = Race(laps=args.laps, max_time=args.max_time)
+        self.yellow_cars = clamp_yellow_cars(getattr(args, "yellow_cars", DEFAULT_YELLOW_CARS))
+        self.race = Race(laps=args.laps, max_time=args.max_time, yellow_cars=self.yellow_cars)
         self.sock = P.open_socket(args.host, args.port, timeout=0.0)
         self.sock.setblocking(False)
         self.clients = {}        # slot -> addr
@@ -98,6 +103,12 @@ class Viewer:
         self.wind_rect = {}
         self.gauge_rect = {}
         self.btn_rects = {}
+        # Pre-race "Yellow cars" field (editable only while waiting for START)
+        self.traffic_minus_rect = None
+        self.traffic_field_rect = None
+        self.traffic_plus_rect = None
+        self.traffic_field_active = False
+        self.traffic_field_text = ""
 
     def log(self, event, **kw):
         rec = {"wall": round(time.time(), 3), "event": event}
@@ -125,12 +136,14 @@ class Viewer:
         return self.race.state == "waiting" and self.both_live(now)
 
     def start_race(self):
+        self._commit_traffic_field()
         if not self.can_start():
             return False
         self.paused = False
         self.finish_wall = None
         self.race.start()
-        self.log("start", clients={s: list(a) for s, a in self.clients.items()}, names=dict(self.names))
+        self.log("start", clients={s: list(a) for s, a in self.clients.items()}, names=dict(self.names),
+                 yellow_cars=self.yellow_cars, traffic_kinds=[p["kind"] for p in self.race.traffic_plan])
         return True
 
     def toggle_pause(self):
@@ -139,7 +152,9 @@ class Viewer:
             self.log("pause" if self.paused else "resume", race_time=round(self.race.time, 2))
 
     def restart_race(self):
-        self.race = Race(laps=self.args.laps, max_time=self.args.max_time)
+        self.race = Race(laps=self.args.laps, max_time=self.args.max_time, yellow_cars=self.yellow_cars)
+        if self.scene is not None:
+            self.scene.set_traffic_plan(self.race.traffic_plan)
         self.traffic_trace = []
         self.logged_events = 0
         self.next_shot = self.args.screenshot_every
@@ -149,6 +164,29 @@ class Viewer:
         if self.both_live():
             self.race.start()
             self.log("start", clients={s: list(a) for s, a in self.clients.items()}, names=dict(self.names))
+
+    # ---------------- Pre-race yellow-car count ----------------
+    def set_yellow_cars(self, n):
+        """Change the number of yellow traffic cars. Only allowed before START."""
+        if self.race.state != "waiting":
+            return False
+        n = clamp_yellow_cars(n)
+        if n == self.yellow_cars and len(self.race.traffic_plan) == len(self.race.traffic()):
+            return True
+        self.yellow_cars = n
+        self.race = Race(laps=self.args.laps, max_time=self.args.max_time, yellow_cars=n)
+        if self.scene is not None:
+            self.scene.set_traffic_plan(self.race.traffic_plan)
+        self.log("traffic_setup", yellow_cars=n, traffic_total=len(self.race.traffic_plan),
+                 kinds=[p["kind"] for p in self.race.traffic_plan])
+        return True
+
+    def _commit_traffic_field(self):
+        if self.traffic_field_active:
+            if self.traffic_field_text.strip() != "":
+                self.set_yellow_cars(self.traffic_field_text)
+            self.traffic_field_active = False
+            self.traffic_field_text = ""
 
     # ---------------- UDP ----------------
     def send(self, msg, addr):
@@ -326,7 +364,7 @@ class Viewer:
         }
 
         self.scene = Scene3D(
-            self.race.track, TRAFFIC_PLAN,
+            self.race.track, self.race.traffic_plan,
             bird_size=(self.bird_rect.w, self.bird_rect.h),
             wind_size=(self.wind_rect["A"].w, self.wind_rect["A"].h),
             udp_size=(P.CAM_WIDTH, P.CAM_HEIGHT),
@@ -476,16 +514,57 @@ class Viewer:
         self.text(gate_txt, (888, 60), "xs", gate_col)
         self.text("Keys: S=Start  Space=Pause  R=Restart", (888, 82), "xs", (145, 155, 175))
 
+    def draw_traffic_field(self):
+        """Top-left overlay on the bird's-eye view: yellow-car count, editable before START."""
+        pg = self.pg
+        surf = self.screen
+        rect = self.bird_rect
+        waiting = self.race.state == "waiting"
+        panel = pg.Rect(rect.x + 12, rect.y + 40, 392, 74)
+        bg = pg.Surface(panel.size, pg.SRCALPHA)
+        bg.fill((10, 12, 18, 205))
+        surf.blit(bg, panel.topleft)
+        pg.draw.rect(surf, (240, 200, 40), panel, 2, border_radius=6)
+        self.text("YELLOW CARS", (panel.x + 12, panel.y + 9), "sb", (255, 225, 80))
+        bx = panel.x + 128
+        self.traffic_minus_rect = pg.Rect(bx, panel.y + 7, 30, 26)
+        self.traffic_field_rect = pg.Rect(bx + 34, panel.y + 7, 52, 26)
+        self.traffic_plus_rect = pg.Rect(bx + 90, panel.y + 7, 30, 26)
+        mx, my = self.mouse_canvas
+        for r_, label in ((self.traffic_minus_rect, "-"), (self.traffic_plus_rect, "+")):
+            enabled = waiting
+            hov = enabled and r_.collidepoint(mx, my)
+            pg.draw.rect(surf, (95, 105, 130) if hov else ((55, 62, 80) if enabled else (38, 40, 48)), r_, border_radius=4)
+            t = self.fonts["m"].render(label, True, (255, 255, 255) if enabled else (120, 126, 140))
+            surf.blit(t, (r_.centerx - t.get_width() // 2, r_.centery - t.get_height() // 2 - 1))
+        active = self.traffic_field_active and waiting
+        pg.draw.rect(surf, (250, 250, 245), self.traffic_field_rect, border_radius=4)
+        pg.draw.rect(surf, (255, 210, 40) if active else (120, 126, 140), self.traffic_field_rect, 2, border_radius=4)
+        shown = self.traffic_field_text if active else str(self.yellow_cars)
+        if active and int(time.time() * 2) % 2 == 0:
+            shown += "|"
+        t = self.fonts["m"].render(shown, True, (20, 20, 20))
+        surf.blit(t, (self.traffic_field_rect.centerx - t.get_width() // 2, self.traffic_field_rect.centery - t.get_height() // 2))
+        if waiting:
+            self.text("click field, type, Enter" if not active else "Enter = set", (bx + 128, panel.y + 12), "xs", (200, 205, 220))
+        else:
+            self.text("(locked after START)", (bx + 128, panel.y + 12), "xs", (160, 165, 180))
+        kinds = [p["kind"] for p in self.race.traffic_plan]
+        others = len([k for k in kinds if k != "yellow_car"])
+        self.text("+ %d always in the mix: box truck, semi, pickup," % others, (panel.x + 12, panel.y + 37), "xs", (220, 225, 235))
+        self.text("motorcycle, bicycle, person   =  %d traffic total" % len(kinds), (panel.x + 12, panel.y + 54), "xs", (220, 225, 235))
+
     def draw_bird(self):
         pg = self.pg
         rect = self.bird_rect
         surf = self._rgb_to_surf(self.scene.birdseye_rgb())
         self.screen.blit(surf, rect.topleft)
         pg.draw.rect(self.screen, (75, 82, 100), rect, 2)
+        self.draw_traffic_field()
         # Compact legend pill in top-left corner of bird's-eye
         pill = pg.Rect(rect.x + 8, rect.y + 8, 435, 24)
         pg.draw.rect(self.screen, (15, 18, 24), pill, border_radius=4)
-        self.text("3D BIRD'S-EYE  |  A: RED   B: BLUE   TRAFFIC: YELLOW", (rect.x + 16, rect.y + 12), "xs", (235, 240, 250))
+        self.text("3D BIRD'S-EYE  |  A: RED   B: BLUE   TRAFFIC: YELLOW CARS + MIXED", (rect.x + 16, rect.y + 12), "xs", (235, 240, 250))
         if self.race.end_reason:
             msg = "RACE OVER: " + self.race.end_reason
             t = self.fonts["l"].render(msg, True, (255, 235, 120))
@@ -634,6 +713,20 @@ class Viewer:
             elif e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
                 cp = self._window_to_canvas(e.pos)
                 self.mouse_canvas = cp
+                waiting = self.race.state == "waiting"
+                if waiting and self.traffic_field_rect is not None and self.traffic_field_rect.collidepoint(cp):
+                    self.traffic_field_active = True
+                    self.traffic_field_text = ""
+                    continue
+                if waiting and self.traffic_minus_rect is not None and self.traffic_minus_rect.collidepoint(cp):
+                    self._commit_traffic_field()
+                    self.set_yellow_cars(self.yellow_cars - 1)
+                    continue
+                if waiting and self.traffic_plus_rect is not None and self.traffic_plus_rect.collidepoint(cp):
+                    self._commit_traffic_field()
+                    self.set_yellow_cars(self.yellow_cars + 1)
+                    continue
+                self._commit_traffic_field()
                 if self.btn_rects["start"].collidepoint(cp):
                     self.start_race()
                 elif self.btn_rects["pause"].collidepoint(cp):
@@ -641,6 +734,21 @@ class Viewer:
                 elif self.btn_rects["restart"].collidepoint(cp):
                     self.restart_race()
             elif e.type == pg.KEYDOWN:
+                if self.traffic_field_active and self.race.state == "waiting":
+                    if e.key in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_TAB):
+                        self._commit_traffic_field()
+                        continue
+                    if e.key == pg.K_ESCAPE:
+                        self.traffic_field_active = False
+                        self.traffic_field_text = ""
+                        continue
+                    if e.key == pg.K_BACKSPACE:
+                        self.traffic_field_text = self.traffic_field_text[:-1]
+                        continue
+                    ch = getattr(e, "unicode", "") or ""
+                    if ch.isdigit() and len(self.traffic_field_text) < 2:
+                        self.traffic_field_text += ch
+                    continue
                 if e.key == pg.K_ESCAPE:
                     return True
                 elif e.key in (pg.K_s, pg.K_RETURN):
@@ -756,7 +864,8 @@ class Viewer:
                             "connected": sorted(self.clients),
                             "names": dict(self.names),
                             "rejections": self.rejections,
-                            "traffic_plan": TRAFFIC_PLAN,
+                            "traffic_plan": self.race.traffic_plan,
+                            "yellow_cars": self.yellow_cars,
                             "traffic_trace": self.traffic_trace,
                         }
                         self.log("summary", **summary)

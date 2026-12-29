@@ -136,22 +136,89 @@ class Track:
         return int(best[1]) % self.n, best[2], best[3]
 
 
-# Predetermined traffic: fixed start position, speed, and lane offset. Never changes.
-TRAFFIC_PLAN = [
-    {"id": "T1", "s0": 65.0,  "speed": 9.0,  "lateral": -3.5, "model": "130"},
-    {"id": "T2", "s0": 175.0, "speed": 11.0, "lateral":  3.5, "model": "130"},
-    {"id": "T3", "s0": 290.0, "speed": 8.0,  "lateral":  0.0, "model": "130"},
-    {"id": "T4", "s0": 405.0, "speed": 10.0, "lateral": -3.5, "model": "130"},
-    {"id": "T5", "s0": 525.0, "speed": 9.5,  "lateral":  3.5, "model": "130"},
+# Predetermined traffic. The yellow cars keep their original fixed start positions,
+# speeds and lanes. The pre-race "Yellow cars" field chooses how many of them are used
+# (default 5 = all of them, exactly as before). One of each other traffic type is always
+# added to the mix: box truck, semi, pickup, motorcycle, bicycle and a person.
+YELLOW_TRAFFIC_PLAN = [
+    {"id": "T1", "s0": 65.0,  "speed": 9.0,  "lateral": -3.5, "model": "130", "kind": "yellow_car"},
+    {"id": "T2", "s0": 175.0, "speed": 11.0, "lateral":  3.5, "model": "130", "kind": "yellow_car"},
+    {"id": "T3", "s0": 290.0, "speed": 8.0,  "lateral":  0.0, "model": "130", "kind": "yellow_car"},
+    {"id": "T4", "s0": 405.0, "speed": 10.0, "lateral": -3.5, "model": "130", "kind": "yellow_car"},
+    {"id": "T5", "s0": 525.0, "speed": 9.5,  "lateral":  3.5, "model": "130", "kind": "yellow_car"},
+]
+DEFAULT_YELLOW_CARS = 5
+MAX_YELLOW_CARS = 30
+
+# Extra traffic types always present, placed in the gaps between the original yellow cars.
+MIXED_TRAFFIC_PLAN = [
+    {"id": "X1", "s0": 120.0, "speed": 8.5,  "lateral":  3.5, "kind": "box_truck"},
+    {"id": "X2", "s0": 232.0, "speed": 8.0,  "lateral": -3.5, "kind": "semi"},
+    {"id": "X3", "s0": 347.0, "speed": 10.5, "lateral":  3.5, "kind": "pickup"},
+    {"id": "X4", "s0": 465.0, "speed": 12.0, "lateral": -3.5, "kind": "motorcycle"},
+    {"id": "X5", "s0": 580.0, "speed": 4.5,  "lateral":  5.4, "kind": "bicycle"},
+    {"id": "X6", "s0": 30.0,  "speed": 1.4,  "lateral": -5.6, "kind": "pedestrian"},
 ]
 
+TRAFFIC_LENGTH_WIDTH = {
+    "yellow_car": (4.5, 1.9),
+    "box_truck": (5.9, 2.5),
+    "semi": (15.6, 2.6),
+    "pickup": (5.3, 2.1),
+    "motorcycle": (2.2, 0.9),
+    "bicycle": (1.8, 0.7),
+    "pedestrian": (0.7, 1.7),
+}
 
-def _obb_overlap(ax, ay, ah, bx, by, bh, half_l=CAR_LENGTH * 0.50, half_w=CAR_WIDTH * 0.50):
+
+def clamp_yellow_cars(n):
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = DEFAULT_YELLOW_CARS
+    return max(0, min(MAX_YELLOW_CARS, n))
+
+
+def make_traffic_plan(yellow_cars=DEFAULT_YELLOW_CARS, track_length=640.0):
+    """Yellow cars (the chosen count) followed by one of every other traffic type."""
+    yellow_cars = clamp_yellow_cars(yellow_cars)
+    plan = [dict(p) for p in YELLOW_TRAFFIC_PLAN[:min(yellow_cars, len(YELLOW_TRAFFIC_PLAN))]]
+    # More yellow cars than the original five: spread the extras evenly around the lap.
+    extra = yellow_cars - len(YELLOW_TRAFFIC_PLAN)
+    lanes = (-3.5, 3.5, 0.0)
+    for i in range(max(0, extra)):
+        plan.append({
+            "id": "T%d" % (len(YELLOW_TRAFFIC_PLAN) + i + 1),
+            "s0": (40.0 + track_length * (i + 0.5) / max(1, extra)) % track_length,
+            "speed": 8.0 + 0.5 * (i % 6),
+            "lateral": lanes[i % 3],
+            "model": "130",
+            "kind": "yellow_car",
+        })
+    plan += [dict(p) for p in MIXED_TRAFFIC_PLAN]
+    for p in plan:
+        L, W = TRAFFIC_LENGTH_WIDTH.get(p["kind"], (4.5, 1.9))
+        p["length"], p["width"] = L, W
+        p.setdefault("model", p["kind"])
+    return plan
+
+
+# Default plan (5 yellow cars + the mixed types), kept under the old name for imports.
+TRAFFIC_PLAN = make_traffic_plan(DEFAULT_YELLOW_CARS)
+
+
+def _obb_overlap(ax, ay, ah, bx, by, bh, half_l=CAR_LENGTH * 0.50, half_w=CAR_WIDTH * 0.50,
+                 half_l_b=None, half_w_b=None):
     """Exact 2D SAT oriented-bounding-box overlap test between two cars.
     Returns (colliding, nx, ny, depth) where (nx, ny) points from A to B.
     """
     dx, dy = bx - ax, by - ay
-    if dx * dx + dy * dy > (CAR_LENGTH * 1.15) ** 2:
+    if half_l_b is None:
+        half_l_b = half_l
+    if half_w_b is None:
+        half_w_b = half_w
+    reach = math.hypot(half_l + half_l_b, half_w + half_w_b) + 0.5
+    if dx * dx + dy * dy > reach * reach:
         return False, 0.0, 0.0, 0.0
     ca, sa = math.cos(ah), math.sin(ah)
     cb, sb = math.cos(bh), math.sin(bh)
@@ -160,7 +227,7 @@ def _obb_overlap(ax, ay, ah, bx, by, bh, half_l=CAR_LENGTH * 0.50, half_w=CAR_WI
     best_nx, best_ny = 1.0, 0.0
     for ux, uy in axes:
         proj_a = abs(ca * ux + sa * uy) * half_l + abs(-sa * ux + ca * uy) * half_w
-        proj_b = abs(cb * ux + sb * uy) * half_l + abs(-sb * ux + cb * uy) * half_w
+        proj_b = abs(cb * ux + sb * uy) * half_l_b + abs(-sb * ux + cb * uy) * half_w_b
         dist = dx * ux + dy * uy
         overlap = (proj_a + proj_b) - abs(dist)
         if overlap <= 0.0:
@@ -223,8 +290,10 @@ class Racer:
 
 
 class Race:
-    def __init__(self, laps=LAPS_TO_WIN, max_time=400.0):
+    def __init__(self, laps=LAPS_TO_WIN, max_time=400.0, yellow_cars=DEFAULT_YELLOW_CARS):
         self.track = Track()
+        self.yellow_cars = clamp_yellow_cars(yellow_cars)
+        self.traffic_plan = make_traffic_plan(self.yellow_cars, self.track.length)
         self.laps_to_win = laps
         self.max_time = max_time
         self.time = 0.0
@@ -244,12 +313,14 @@ class Race:
     def traffic(self, t=None):
         t = self.time if t is None else t
         out = []
-        for p in TRAFFIC_PLAN:
+        for p in self.traffic_plan:
             s = (p["s0"] + p["speed"] * t) % self.track.length
             x, y, h = self.track.pose(s, p["lateral"])
             out.append({
                 "id": p["id"], "s": s, "lateral": p["lateral"], "speed": p["speed"],
                 "x": x, "y": y, "heading": h, "model": p.get("model", "130"),
+                "kind": p.get("kind", "yellow_car"),
+                "length": p.get("length", CAR_LENGTH), "width": p.get("width", CAR_WIDTH),
             })
         return out
 
@@ -469,7 +540,10 @@ class Race:
             if r.eliminated or r.crashed:
                 continue
             for c in traffic:
-                hit, nx, ny, depth = _obb_overlap(r.x, r.y, r.heading, c["x"], c["y"], c["heading"])
+                hit, nx, ny, depth = _obb_overlap(
+                    r.x, r.y, r.heading, c["x"], c["y"], c["heading"],
+                    CAR_LENGTH * 0.50, CAR_WIDTH * 0.50,
+                    c.get("length", CAR_LENGTH) * 0.50, c.get("width", CAR_WIDTH) * 0.50)
                 if not hit:
                     continue
                 push = depth + 0.15
@@ -488,8 +562,9 @@ class Race:
                 })
                 ix, iy = 0.5 * (r.x + c["x"]), 0.5 * (r.y + c["y"])
                 self._crash_racer(r, ix, iy, "hit traffic %s" % c["id"], impact,
-                                  detail="Crashed into yellow traffic %s at %.1f km/h on Lap %d" % (
-                                      c["id"], r.speed * 3.6, min(self.laps_to_win, r.laps + 1)))
+                                  detail="Crashed into traffic %s (%s) at %.1f km/h on Lap %d" % (
+                                      c["id"], c.get("kind", "yellow_car").replace("_", " "), r.speed * 3.6,
+                                      min(self.laps_to_win, r.laps + 1)))
                 break
 
     def _locate_and_count(self, r):

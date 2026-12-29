@@ -38,6 +38,8 @@ from panda3d.core import (
 
 import metadrive
 
+from traffic_models import build_traffic_model
+
 
 def _make_quad_strip(name, quads, color=None, with_uv=False, two_sided=False):
     """Build a GeomNode from a list of quads.
@@ -166,16 +168,10 @@ class Scene3D:
             self.racer_wheels[slot] = wheels
             self.racer_paint_nodes[slot] = paint_nodes
 
-        # Build yellow predetermined traffic cars
+        # Build predetermined traffic: yellow cars plus the mixed traffic types
         self.traffic_nodes = {}
         self.traffic_wheels = {}
-        yellow = Vec4(0.96, 0.80, 0.08, 1.0)
-        for p in traffic_plan:
-            model = p.get("model", "130")
-            root, wheels, _ = self._build_car(model, yellow, is_racer=False)
-            root.reparentTo(self.render)
-            self.traffic_nodes[p["id"]] = root
-            self.traffic_wheels[p["id"]] = wheels
+        self.set_traffic_plan(traffic_plan)
 
         # Active 3D explosion visuals keyed by explosion id
         self.exp_visuals = {}
@@ -196,6 +192,19 @@ class Scene3D:
                 self.udp_cams[slot][cid] = (ub, ut, uc)
 
         self._rendered_once = False
+
+    def set_traffic_plan(self, traffic_plan):
+        """(Re)build the 3D traffic vehicles for a traffic plan (before the race starts)."""
+        for node in self.traffic_nodes.values():
+            node.removeNode()
+        self.traffic_nodes = {}
+        self.traffic_wheels = {}
+        for p in traffic_plan:
+            kind = p.get("kind", "yellow_car")
+            root, wheels = build_traffic_model(kind, self.loader, self.models_dir, self._build_car)
+            root.reparentTo(self.render)
+            self.traffic_nodes[p["id"]] = root
+            self.traffic_wheels[p["id"]] = wheels
 
     def _load_model(self, rel_path):
         p = os.path.join(self.models_dir, rel_path)
@@ -409,6 +418,10 @@ class Scene3D:
                 paint_nodes.append(body)
             wheel_pos = [(-0.82, 1.32, 0.34, True), (0.82, 1.32, 0.34, False),
                          (-0.82, -1.30, 0.34, True), (0.82, -1.30, 0.34, False)]
+        elif model_name == "truck":
+            # MetaDrive box truck: keep its own white/grey paint.
+            wheel_pos = [(-1.0, 1.80, 0.45, True), (1.0, 1.80, 0.45, False),
+                         (-1.0, -2.00, 0.45, True), (1.0, -2.00, 0.45, False)]
         else:
             body.setColorScale(paint_rgba)
             paint_nodes.append(body)
