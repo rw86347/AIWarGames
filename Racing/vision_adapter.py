@@ -1,12 +1,13 @@
 """Generic vision-only PyTorch inference adapter for AIWarGames/Racing.
 
-Loads a trained 4-camera + ego-physics VisionRacerNet checkpoint (both stateless
-Vision-S3 and recurrent GRU Vision-S4 checkpoints) via:
-    python3 driver.py --slot A --name Vision-S4 --policy-module vision_adapter --weights /path/to/checkpoint.pt
+Loads a trained 4-camera + ego-physics VisionRacerNet checkpoint:
+  - Vision-S3: stateless 3-frame RGB stack (9 ch/cam)
+  - Vision-S4: recurrent GRU 3-frame RGB stack (9 ch/cam, gru_hidden=160)
+  - Vision-S5: recurrent GRU 3-frame RGB stack + motion frame-difference
+               (frame_t - frame_{t-stride}, 12 ch/cam, gru_hidden=192)
 
 Strictly vision + own-car ego physics:
-  - Uses ONLY the 4 camera RGB images (front, left, right, rear), downsampled
-    to the checkpoint's (W, H) and stacked over [t-4, t-2, t] (3 temporal frames).
+  - Uses ONLY the 4 camera RGB images (front, left, right, rear).
   - Uses ONLY the 14 own-car ego physics scalars from observation["physics"].
   - Zero other-car ground truth, zero track lookahead.
 """
@@ -95,46 +96,42 @@ if nn is not None:
 
 
     class VisionRacerNet(nn.Module):
-        """4-camera temporal-stack CNN + ego-physics MLP (+ optional GRU memory) -> (steer, throttle, brake)."""
+        """4-camera temporal-stack (+ optional motion diff) CNN + ego MLP (+ optional GRU) -> (steer, throttle, brake)."""
 
-        def __init__(self, stack_k=3, ego_dim=EGO_DIM, use_gru=False, gru_hidden=160):
+        def __init__(self, stack_k=3, ego_dim=EGO_DIM, use_gru=False, gru_hidden=160, use_frame_diff=False):
             super().__init__()
             self.use_gru = bool(use_gru)
             self.gru_hidden = int(gru_hidden)
-            in_ch = 3 * stack_k
+            self.use_frame_diff = bool(use_frame_diff)
+            in_ch = 3 * stack_k + (3 if self.use_frame_diff else 0)
             self.enc_front = _CamEncoder(in_ch, 24, 48, 64, 32)  # 32*3*4 = 384
-            self.enc_left = _CamEncoder(in_ch, 16, 32, 48, 16)   # 16*3*4 = 192
-            self.enc_right = _CamEncoder(in_ch, 16, 32, 48, 16)  # 16*3*4 = 192
-            self.enc_rear = _CamEncoder(in_ch, 16, 32, 48, 16)   # 16*3*4 = 192
+            self.enc_left = _CamEncoder(in_ch, 16, 32, 48, 20)   # 20*3*4 = 240
+            self.enc_right = _CamEncoder(in_ch, 16, 32, 48, 20)  # 20*3*4 = 240
+            self.enc_rear = _CamEncoder(in_ch, 16, 32, 48, 20)   # 20*3*4 = 240
             self.ego_mlp = nn.Sequential(
                 nn.Linear(ego_dim, 64),
-                nn.LayerNorm(64),
                 nn.SiLU(inplace=True),
                 nn.Linear(64, 64),
                 nn.SiLU(inplace=True),
             )
-            fused_dim = 384 + 192 * 3 + 64  # 1024
+            fused_dim = 384 + 240 + 240 + 240 + 64  # 1168
             if self.use_gru:
                 self.fuse = nn.Sequential(
                     nn.Linear(fused_dim, 256),
-                    nn.LayerNorm(256),
                     nn.SiLU(inplace=True),
-                    nn.Dropout(0.1),
+                    nn.Dropout(0.10),
                 )
-                self.gru = nn.GRU(input_size=256, hidden_size=self.gru_hidden, num_layers=1, batch_first=True)
+                self.gru = nn.GRU(256, self.gru_hidden, num_layers=1, batch_first=True)
                 self.out_head = nn.Sequential(
-                    nn.LayerNorm(self.gru_hidden),
+                    nn.Linear(self.gru_hidden, 96),
                     nn.SiLU(inplace=True),
-                    nn.Linear(self.gru_hidden, 128),
-                    nn.SiLU(inplace=True),
-                    nn.Linear(128, 3),
+                    nn.Linear(96, 3),
                 )
             else:
                 self.head = nn.Sequential(
                     nn.Linear(fused_dim, 256),
-                    nn.LayerNorm(256),
                     nn.SiLU(inplace=True),
-                    nn.Dropout(0.1),
+                    nn.Dropout(0.10),
                     nn.Linear(256, 128),
                     nn.SiLU(inplace=True),
                     nn.Linear(128, 3),
@@ -149,13 +146,10 @@ if nn is not None:
             return torch.cat([ff, fl, fr, fb, fe], dim=1)
 
         def step(self, front, left, right, rear, ego, h=None):
-            """Single-step forward that works for both stateless and GRU models.
-            Returns (steer, throttle, brake, h_next).
-            """
             feat = self._encode_flat(front, left, right, rear, ego)
             if self.use_gru:
-                z = self.fuse(feat).unsqueeze(1)  # (B, 1, 256)
-                g_out, h_next = self.gru(z, h)    # (B, 1, H)
+                z = self.fuse(feat).unsqueeze(1)
+                g_out, h_next = self.gru(z, h)
                 out = self.out_head(g_out.squeeze(1))
             else:
                 out = self.head(feat)
@@ -166,9 +160,6 @@ if nn is not None:
             return steer, throttle, brake, h_next
 
         def forward_seq(self, front, left, right, rear, ego, h=None):
-            """Sequence forward for (B, T, C, H, W) camera tensors and (B, T, ego_dim).
-            Returns (steer, throttle, brake, h_next) with outputs shaped (B, T).
-            """
             B, T = front.shape[:2]
             feat = self._encode_flat(
                 front.reshape(B * T, *front.shape[2:]),
@@ -190,7 +181,6 @@ if nn is not None:
             return steer, throttle, brake, h_next
 
         def forward(self, front, left, right, rear, ego, h=None):
-            """Backward-compatible single-step forward returning (steer, throttle, brake)."""
             steer, throttle, brake, _ = self.step(front, left, right, rear, ego, h=h)
             return steer, throttle, brake
 
@@ -200,6 +190,7 @@ _DEVICE = None
 _IMG_W = 64
 _IMG_H = 48
 _STACK_STRIDE = 2
+_USE_FRAME_DIFF = False
 _RING = deque(maxlen=5)
 _GRU_H = None
 _LAST_TICK = -1
@@ -207,7 +198,7 @@ _LAST_TIME = -1.0
 
 
 def load_weights(path):
-    global _MODEL, _DEVICE, _IMG_W, _IMG_H, _STACK_STRIDE, _GRU_H, _LAST_TICK, _LAST_TIME
+    global _MODEL, _DEVICE, _IMG_W, _IMG_H, _STACK_STRIDE, _USE_FRAME_DIFF, _GRU_H, _LAST_TICK, _LAST_TIME
     if torch is None:
         raise RuntimeError("PyTorch is required for vision_adapter")
     if not os.path.isabs(path) and not os.path.exists(path):
@@ -220,15 +211,16 @@ def load_weights(path):
     _IMG_W = int(cfg.get("img_w", 64))
     _IMG_H = int(cfg.get("img_h", 48))
     _STACK_STRIDE = int(cfg.get("stack_stride", 2))
-    stack_k = int(cfg.get("stack_k", 3))
-    ego_dim = int(cfg.get("ego_dim", EGO_DIM))
-    use_gru = bool(cfg.get("use_gru", False))
-    gru_hidden = int(cfg.get("gru_hidden", 160))
-    model = VisionRacerNet(stack_k=stack_k, ego_dim=ego_dim, use_gru=use_gru, gru_hidden=gru_hidden)
-    model.load_state_dict(ckpt["model_state_dict"])
-    model.eval()
-    model.to(_DEVICE)
-    _MODEL = model
+    _USE_FRAME_DIFF = bool(cfg.get("use_frame_diff", False))
+    _MODEL = VisionRacerNet(
+        stack_k=int(cfg.get("stack_k", 3)),
+        ego_dim=int(cfg.get("ego_dim", EGO_DIM)),
+        use_gru=bool(cfg.get("use_gru", False)),
+        gru_hidden=int(cfg.get("gru_hidden", 160)),
+        use_frame_diff=_USE_FRAME_DIFF,
+    )
+    _MODEL.load_state_dict(ckpt["model_state_dict"])
+    _MODEL.eval().to(_DEVICE)
     _RING.clear()
     _GRU_H = None
     _LAST_TICK = -1
@@ -253,7 +245,14 @@ def _stack_ring():
     picks = (items[idx0], items[idx1], items[idx2])
     out = {}
     for c in CAM_IDS:
-        arr = np.concatenate([np.transpose(p[c], (2, 0, 1)) for p in picks], axis=0)
+        f0 = np.transpose(picks[0][c], (2, 0, 1))
+        f1 = np.transpose(picks[1][c], (2, 0, 1))
+        f2 = np.transpose(picks[2][c], (2, 0, 1))
+        if _USE_FRAME_DIFF:
+            diff = f2 - f1
+            arr = np.concatenate([f0, f1, f2, diff], axis=0)
+        else:
+            arr = np.concatenate([f0, f1, f2], axis=0)
         out[c] = torch.from_numpy(arr).unsqueeze(0).to(_DEVICE)
     return out
 
@@ -292,7 +291,6 @@ def drive(observation):
     st = float(steer.item())
     th = float(throttle.item())
     br = float(brake.item())
-    # Mutual exclusion guard: when braking, zero throttle; suppress tiny brake residue on gas
     if br > 0.35:
         th = 0.0
     elif th > 0.35 and br < 0.10:

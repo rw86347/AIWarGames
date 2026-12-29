@@ -587,14 +587,22 @@ def _build_pedestrian(traffic_id, color_tint=None):
     holder = root.attachNewNode("fit")
     actor.reparentTo(holder)
     holder.setH(PEDESTRIAN_HEADING)
-    lo, hi = holder.getTightBounds()
-    dz = max(1e-4, hi.z - lo.z)
+    tb = holder.getTightBounds()
+    if tb is not None:
+        lo, hi = tb
+        dz = max(1e-4, hi.z - lo.z)
+    else:
+        dz = 1.67 if "woman" in fname else 1.79
     scale = 1.75 / dz
     holder.setScale(scale)
-    lo2, hi2 = holder.getTightBounds()
-    cx = (lo2.x + hi2.x) * 0.5
-    cy = (lo2.y + hi2.y) * 0.5
-    holder.setPos(-cx, -cy, -lo2.z)
+    tb2 = holder.getTightBounds()
+    if tb2 is not None:
+        lo2, hi2 = tb2
+        cx = (lo2.x + hi2.x) * 0.5
+        cy = (lo2.y + hi2.y) * 0.5
+        holder.setPos(-cx, -cy, -lo2.z)
+    else:
+        holder.setPos(0.0, 0.0, 0.0)
     # Keep Actor reference alive on root so the posed skeleton is never GC'd
     root.setPythonTag("actor", actor)
     attach_contact_shadow(root, 0.70, 0.65)
