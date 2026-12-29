@@ -487,10 +487,15 @@ class Viewer:
         pg.draw.rect(self.screen, (15, 18, 24), pill, border_radius=4)
         self.text("3D BIRD'S-EYE  |  A: RED   B: BLUE   TRAFFIC: YELLOW", (rect.x + 16, rect.y + 12), "xs", (235, 240, 250))
         if self.race.end_reason:
-            banner = pg.Rect(rect.centerx - 210, rect.y + 12, 420, 38)
+            msg = "RACE OVER: " + self.race.end_reason
+            t = self.fonts["l"].render(msg, True, (255, 235, 120))
+            if t.get_width() > rect.w - 56:
+                t = self.fonts["m"].render(msg, True, (255, 235, 120))
+            bw = min(rect.w - 24, max(420, t.get_width() + 36))
+            bh = max(38, t.get_height() + 14)
+            banner = pg.Rect(rect.centerx - bw // 2, rect.y + 12, bw, bh)
             pg.draw.rect(self.screen, (20, 22, 30), banner, border_radius=6)
             pg.draw.rect(self.screen, (255, 220, 80), banner, 2, border_radius=6)
-            t = self.fonts["l"].render("RACE OVER: " + self.race.end_reason, True, (255, 235, 120))
             self.screen.blit(t, (banner.centerx - t.get_width() // 2, banner.centery - t.get_height() // 2))
 
     def draw_windshield_and_gauges(self, slot):
