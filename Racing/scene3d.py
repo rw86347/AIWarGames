@@ -38,7 +38,7 @@ from panda3d.core import (
 
 import metadrive
 
-from traffic_models import build_traffic_model
+from traffic_models import _fix_pbr_for_fixed_function, attach_contact_shadow, build_scenery_model, build_traffic_model, pick_random_paint
 
 
 def _make_quad_strip(name, quads, color=None, with_uv=False, two_sided=False):
@@ -131,7 +131,7 @@ def _make_ring(name, r_in, r_out, segs=32):
 class Scene3D:
     """Offscreen Panda3D scene using MetaDrive's real 3D car models and textures."""
 
-    def __init__(self, track, traffic_plan, bird_size=(1120, 400), wind_size=(540, 240), udp_size=(160, 120)):
+    def __init__(self, track, traffic_plan, bird_size=(1120, 400), wind_size=(540, 240), udp_size=(160, 120), randomize_traffic_colors=False):
         loadPrcFileData("", "window-type offscreen")
         loadPrcFileData("", "audio-library-name null")
         loadPrcFileData("", "notify-level error")
@@ -142,6 +142,7 @@ class Scene3D:
         self.render = self.base.render
         self.loader = self.base.loader
         self.track = track
+        self.randomize_traffic_colors = bool(randomize_traffic_colors)
         self.assets_dir = os.path.join(os.path.dirname(metadrive.__file__), "assets")
         self.models_dir = os.path.join(self.assets_dir, "models")
         self.tex_dir = os.path.join(self.assets_dir, "textures")
@@ -163,6 +164,9 @@ class Scene3D:
         }
         for slot in ("A", "B"):
             root, wheels, paint_nodes = self._build_car("ferra", self.racer_base_color[slot], is_racer=True)
+            bc = self.racer_base_color[slot]
+            _fix_pbr_for_fixed_function(root, glossy=True, tint_rgb=(bc.x, bc.y, bc.z))
+            attach_contact_shadow(root, 1.9, 4.5)
             root.reparentTo(self.render)
             self.racer_nodes[slot] = root
             self.racer_wheels[slot] = wheels
@@ -193,15 +197,22 @@ class Scene3D:
 
         self._rendered_once = False
 
-    def set_traffic_plan(self, traffic_plan):
+    def set_traffic_plan(self, traffic_plan, randomize_colors=None, color_rng=None):
         """(Re)build the 3D traffic vehicles for a traffic plan (before the race starts)."""
+        use_rand = self.randomize_traffic_colors if randomize_colors is None else bool(randomize_colors)
         for node in self.traffic_nodes.values():
             node.removeNode()
         self.traffic_nodes = {}
         self.traffic_wheels = {}
         for p in traffic_plan:
             kind = p.get("kind", "yellow_car")
-            root, wheels = build_traffic_model(kind, self.loader, self.models_dir, self._build_car, traffic_id=p.get("id"))
+            tint = p.get("color_tint")
+            if tint is None and use_rand and kind != "pedestrian":
+                tint = pick_random_paint(color_rng)
+            root, wheels = build_traffic_model(
+                kind, self.loader, self.models_dir, self._build_car,
+                traffic_id=p.get("id"), color_tint=tint,
+            )
             root.reparentTo(self.render)
             self.traffic_nodes[p["id"]] = root
             self.traffic_wheels[p["id"]] = wheels
@@ -224,19 +235,19 @@ class Scene3D:
     def _setup_lighting(self):
         self.base.setBackgroundColor(0.46, 0.72, 0.96, 1.0)
         amb = AmbientLight("ambient")
-        amb.setColor(Vec4(0.45, 0.48, 0.52, 1.0))
+        amb.setColor(Vec4(0.28, 0.30, 0.34, 1.0))
         self.render.setLight(self.render.attachNewNode(amb))
 
         sun = DirectionalLight("sun")
-        sun.setColor(Vec4(1.0, 0.96, 0.88, 1.0))
+        sun.setColor(Vec4(1.18, 1.12, 0.98, 1.0))
         sun_np = self.render.attachNewNode(sun)
-        sun_np.setHpr(35.0, -55.0, 0.0)
+        sun_np.setHpr(42.0, -48.0, 0.0)
         self.render.setLight(sun_np)
 
         fill = DirectionalLight("fill")
-        fill.setColor(Vec4(0.30, 0.36, 0.48, 1.0))
+        fill.setColor(Vec4(0.26, 0.33, 0.46, 1.0))
         fill_np = self.render.attachNewNode(fill)
-        fill_np.setHpr(-140.0, -30.0, 0.0)
+        fill_np.setHpr(-138.0, -24.0, 0.0)
         self.render.setLight(fill_np)
 
         fog = Fog("sky_fog")
@@ -259,32 +270,70 @@ class Scene3D:
         else:
             ground.setColor(0.18, 0.48, 0.18, 1.0)
 
-        # Trees around infield & outer perimeter (far from road)
-        rng_pts = [
-            (-55, 18), (-25, 25), (15, 20), (48, 10), (35, -22), (-10, -28), (-55, -20),
-            (-168, 50), (-175, -15), (-135, -95), (-50, -125), (45, -118), (135, -88),
-            (178, -10), (168, 65), (110, 108), (15, 118), (-85, 112), (-150, 92),
-            (0, 0), (-30, -5), (25, -5), (68, 0), (-82, 2),
-        ]
-        for idx, (tx, ty) in enumerate(rng_pts):
-            # verify clear of track
-            _, _, lat = self.track.locate(tx, ty)
-            if abs(lat) < self.track.width * 0.5 + 9.0:
+        # Roadside HD trees, bushes, and city/industrial buildings cleanly outside guardrails
+        tr = self.track
+        half_w = tr.width * 0.5
+        tree_kinds = ("pine_tree", "spruce_tree", "birch_tree", "oak_tree")
+        bush_kinds = ("bush", "berry_bush")
+        bldg_kinds = ("apartment_building", "office_building", "harbor_warehouse", "factory")
+
+        def _is_clear(px, py, margin):
+            _, _, lat = tr.locate(px, py)
+            return abs(lat) >= half_w + margin
+
+        # Place trees along both sides of the circuit (outside guardrails, 12-26 m off centerline)
+        n_trees = 34
+        for idx in range(n_trees):
+            s = (idx + 0.35) * (tr.length / n_trees)
+            x, y, h, nx, ny = tr.frame_at(s)
+            side = 1.0 if (idx % 2 == 0) else -1.0
+            lat = side * (half_w + 9.5 + (idx % 4) * 3.8)
+            tx, ty = x + nx * lat, y + ny * lat
+            if not _is_clear(tx, ty, 8.8):
                 continue
-            tree = self.render.attachNewNode("tree_%d" % idx)
-            tree.setPos(tx, ty, 0.0)
-            trunk = _make_box("trunk", 0.9, 0.9, 4.0, (0.36, 0.24, 0.14, 1.0))
-            trunk.setZ(2.0)
-            trunk.reparentTo(tree)
-            s = 1.0 + (idx % 3) * 0.22
-            crown1 = _make_box("c1", 5.2 * s, 5.2 * s, 4.2 * s, (0.12, 0.42, 0.16, 1.0))
-            crown1.setZ(5.2 * s)
-            crown1.setH((idx * 37) % 90)
-            crown1.reparentTo(tree)
-            crown2 = _make_box("c2", 3.6 * s, 3.6 * s, 3.2 * s, (0.16, 0.50, 0.20, 1.0))
-            crown2.setZ(8.0 * s)
-            crown2.setH((idx * 53) % 90)
-            crown2.reparentTo(tree)
+            kind = tree_kinds[idx % len(tree_kinds)]
+            height = 5.5 + (idx % 5) * 1.1  # 5.5 m - 9.9 m realistic roadside trees
+            node = build_scenery_model(self.loader, kind, height)
+            node.setPos(tx, ty, 0.0)
+            node.setH((idx * 53) % 360)
+            node.reparentTo(self.render)
+
+        # Place roadside bushes just outside guardrails (6.0-9.5 m beyond road edge)
+        n_bushes = 26
+        for idx in range(n_bushes):
+            s = (idx + 0.65) * (tr.length / n_bushes)
+            x, y, h, nx, ny = tr.frame_at(s)
+            side = -1.0 if (idx % 2 == 0) else 1.0
+            lat = side * (half_w + 6.2 + (idx % 3) * 1.4)
+            bx, by = x + nx * lat, y + ny * lat
+            if not _is_clear(bx, by, 5.6):
+                continue
+            kind = bush_kinds[idx % len(bush_kinds)]
+            height = 0.95 + (idx % 4) * 0.24  # 0.95 m - 1.67 m shrubs
+            node = build_scenery_model(self.loader, kind, height)
+            node.setPos(bx, by, 0.0)
+            node.setH((idx * 71) % 360)
+            node.reparentTo(self.render)
+
+        # Place city apartments, commercial offices, and industrial warehouses well back from road
+        n_bldgs = 12
+        for idx in range(n_bldgs):
+            s = (idx + 0.15) * (tr.length / n_bldgs)
+            x, y, h, nx, ny = tr.frame_at(s)
+            side = 1.0 if (idx % 3 != 0) else -1.0
+            lat = side * (half_w + 26.0 + (idx % 3) * 7.0)
+            px, py = x + nx * lat, y + ny * lat
+            if not _is_clear(px, py, 20.0):
+                continue
+            kind = bldg_kinds[idx % len(bldg_kinds)]
+            if kind in ("apartment_building", "office_building"):
+                height = 14.0 + (idx % 3) * 3.5  # 14 m - 21 m city buildings
+            else:
+                height = 9.0 + (idx % 3) * 2.5   # 9 m - 14 m industrial warehouses/factories
+            node = build_scenery_model(self.loader, kind, height)
+            node.setPos(px, py, 0.0)
+            node.setH(math.degrees(h) + (90.0 if side > 0 else -90.0))
+            node.reparentTo(self.render)
 
     def _build_track(self):
         tr = self.track

@@ -162,12 +162,12 @@ MIXED_TRAFFIC_PLAN = [
 
 TRAFFIC_LENGTH_WIDTH = {
     "yellow_car": (4.5, 1.9),
-    "box_truck": (5.9, 2.5),
-    "semi": (15.6, 2.6),
-    "pickup": (5.3, 2.1),
-    "motorcycle": (2.2, 0.9),
-    "bicycle": (1.8, 0.7),
-    "pedestrian": (0.7, 1.7),
+    "box_truck": (7.0, 2.4),
+    "semi": (14.2, 2.5),
+    "pickup": (5.3, 2.0),
+    "motorcycle": (2.2, 0.85),
+    "bicycle": (1.8, 0.65),
+    "pedestrian": (0.5, 0.55),
 }
 
 
