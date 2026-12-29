@@ -1,7 +1,8 @@
 """Generic vision-only PyTorch inference adapter for AIWarGames/Racing.
 
-Loads a trained 4-camera + ego-physics VisionRacerNet checkpoint via:
-    python3 driver.py --slot A --name Vision-S3 --policy-module vision_adapter --weights /path/to/checkpoint.pt
+Loads a trained 4-camera + ego-physics VisionRacerNet checkpoint (both stateless
+Vision-S3 and recurrent GRU Vision-S4 checkpoints) via:
+    python3 driver.py --slot A --name Vision-S4 --policy-module vision_adapter --weights /path/to/checkpoint.pt
 
 Strictly vision + own-car ego physics:
   - Uses ONLY the 4 camera RGB images (front, left, right, rear), downsampled
@@ -94,10 +95,12 @@ if nn is not None:
 
 
     class VisionRacerNet(nn.Module):
-        """4-camera temporal-stack CNN + ego-physics MLP -> (steer, throttle, brake)."""
+        """4-camera temporal-stack CNN + ego-physics MLP (+ optional GRU memory) -> (steer, throttle, brake)."""
 
-        def __init__(self, stack_k=3, ego_dim=EGO_DIM):
+        def __init__(self, stack_k=3, ego_dim=EGO_DIM, use_gru=False, gru_hidden=160):
             super().__init__()
+            self.use_gru = bool(use_gru)
+            self.gru_hidden = int(gru_hidden)
             in_ch = 3 * stack_k
             self.enc_front = _CamEncoder(in_ch, 24, 48, 64, 32)  # 32*3*4 = 384
             self.enc_left = _CamEncoder(in_ch, 16, 32, 48, 16)   # 16*3*4 = 192
@@ -110,26 +113,85 @@ if nn is not None:
                 nn.Linear(64, 64),
                 nn.SiLU(inplace=True),
             )
-            self.head = nn.Sequential(
-                nn.Linear(384 + 192 * 3 + 64, 256),
-                nn.LayerNorm(256),
-                nn.SiLU(inplace=True),
-                nn.Dropout(0.1),
-                nn.Linear(256, 128),
-                nn.SiLU(inplace=True),
-                nn.Linear(128, 3),
-            )
+            fused_dim = 384 + 192 * 3 + 64  # 1024
+            if self.use_gru:
+                self.fuse = nn.Sequential(
+                    nn.Linear(fused_dim, 256),
+                    nn.LayerNorm(256),
+                    nn.SiLU(inplace=True),
+                    nn.Dropout(0.1),
+                )
+                self.gru = nn.GRU(input_size=256, hidden_size=self.gru_hidden, num_layers=1, batch_first=True)
+                self.out_head = nn.Sequential(
+                    nn.LayerNorm(self.gru_hidden),
+                    nn.SiLU(inplace=True),
+                    nn.Linear(self.gru_hidden, 128),
+                    nn.SiLU(inplace=True),
+                    nn.Linear(128, 3),
+                )
+            else:
+                self.head = nn.Sequential(
+                    nn.Linear(fused_dim, 256),
+                    nn.LayerNorm(256),
+                    nn.SiLU(inplace=True),
+                    nn.Dropout(0.1),
+                    nn.Linear(256, 128),
+                    nn.SiLU(inplace=True),
+                    nn.Linear(128, 3),
+                )
 
-        def forward(self, front, left, right, rear, ego):
+        def _encode_flat(self, front, left, right, rear, ego):
             ff = self.enc_front(front)
             fl = self.enc_left(left)
             fr = self.enc_right(right)
             fb = self.enc_rear(rear)
             fe = self.ego_mlp(ego)
-            out = self.head(torch.cat([ff, fl, fr, fb, fe], dim=1))
+            return torch.cat([ff, fl, fr, fb, fe], dim=1)
+
+        def step(self, front, left, right, rear, ego, h=None):
+            """Single-step forward that works for both stateless and GRU models.
+            Returns (steer, throttle, brake, h_next).
+            """
+            feat = self._encode_flat(front, left, right, rear, ego)
+            if self.use_gru:
+                z = self.fuse(feat).unsqueeze(1)  # (B, 1, 256)
+                g_out, h_next = self.gru(z, h)    # (B, 1, H)
+                out = self.out_head(g_out.squeeze(1))
+            else:
+                out = self.head(feat)
+                h_next = None
             steer = torch.tanh(out[:, 0])
             throttle = torch.sigmoid(out[:, 1])
             brake = torch.sigmoid(out[:, 2])
+            return steer, throttle, brake, h_next
+
+        def forward_seq(self, front, left, right, rear, ego, h=None):
+            """Sequence forward for (B, T, C, H, W) camera tensors and (B, T, ego_dim).
+            Returns (steer, throttle, brake, h_next) with outputs shaped (B, T).
+            """
+            B, T = front.shape[:2]
+            feat = self._encode_flat(
+                front.reshape(B * T, *front.shape[2:]),
+                left.reshape(B * T, *left.shape[2:]),
+                right.reshape(B * T, *right.shape[2:]),
+                rear.reshape(B * T, *rear.shape[2:]),
+                ego.reshape(B * T, ego.shape[-1]),
+            )
+            if self.use_gru:
+                z = self.fuse(feat).reshape(B, T, -1)
+                g_out, h_next = self.gru(z, h)
+                out = self.out_head(g_out.reshape(B * T, -1)).reshape(B, T, 3)
+            else:
+                out = self.head(feat).reshape(B, T, 3)
+                h_next = None
+            steer = torch.tanh(out[:, :, 0])
+            throttle = torch.sigmoid(out[:, :, 1])
+            brake = torch.sigmoid(out[:, :, 2])
+            return steer, throttle, brake, h_next
+
+        def forward(self, front, left, right, rear, ego, h=None):
+            """Backward-compatible single-step forward returning (steer, throttle, brake)."""
+            steer, throttle, brake, _ = self.step(front, left, right, rear, ego, h=h)
             return steer, throttle, brake
 
 
@@ -139,18 +201,20 @@ _IMG_W = 64
 _IMG_H = 48
 _STACK_STRIDE = 2
 _RING = deque(maxlen=5)
+_GRU_H = None
 _LAST_TICK = -1
+_LAST_TIME = -1.0
 
 
 def load_weights(path):
-    global _MODEL, _DEVICE, _IMG_W, _IMG_H, _STACK_STRIDE
+    global _MODEL, _DEVICE, _IMG_W, _IMG_H, _STACK_STRIDE, _GRU_H, _LAST_TICK, _LAST_TIME
     if torch is None:
         raise RuntimeError("PyTorch is required for vision_adapter")
     if not os.path.isabs(path) and not os.path.exists(path):
         alt = os.path.join(os.path.dirname(os.path.abspath(__file__)), path)
         if os.path.exists(alt):
             path = alt
-    _DEVICE = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+    _DEVICE = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     cfg = ckpt.get("config") or {}
     _IMG_W = int(cfg.get("img_w", 64))
@@ -158,19 +222,26 @@ def load_weights(path):
     _STACK_STRIDE = int(cfg.get("stack_stride", 2))
     stack_k = int(cfg.get("stack_k", 3))
     ego_dim = int(cfg.get("ego_dim", EGO_DIM))
-    model = VisionRacerNet(stack_k=stack_k, ego_dim=ego_dim)
+    use_gru = bool(cfg.get("use_gru", False))
+    gru_hidden = int(cfg.get("gru_hidden", 160))
+    model = VisionRacerNet(stack_k=stack_k, ego_dim=ego_dim, use_gru=use_gru, gru_hidden=gru_hidden)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     model.to(_DEVICE)
     _MODEL = model
     _RING.clear()
+    _GRU_H = None
+    _LAST_TICK = -1
+    _LAST_TIME = -1.0
     return True
 
 
 def reset_history():
-    global _LAST_TICK
+    global _GRU_H, _LAST_TICK, _LAST_TIME
     _RING.clear()
+    _GRU_H = None
     _LAST_TICK = -1
+    _LAST_TIME = -1.0
 
 
 def _stack_ring():
@@ -182,17 +253,17 @@ def _stack_ring():
     picks = (items[idx0], items[idx1], items[idx2])
     out = {}
     for c in CAM_IDS:
-        # Each frame is (H, W, 3) -> transpose to (3, H, W) and concat -> (9, H, W)
         arr = np.concatenate([np.transpose(p[c], (2, 0, 1)) for p in picks], axis=0)
         out[c] = torch.from_numpy(arr).unsqueeze(0).to(_DEVICE)
     return out
 
 
 def drive(observation):
-    global _LAST_TICK
+    global _GRU_H, _LAST_TICK, _LAST_TIME
     obs = observation
     rstate = obs.get("race_state")
     tick = int(obs.get("tick", 0) or 0)
+    race_time = float(obs.get("time_s", 0.0) or 0.0)
     if rstate != "racing":
         if rstate == "waiting":
             reset_history()
@@ -202,9 +273,11 @@ def drive(observation):
     if _MODEL is None:
         return 0.0, 0.0, 0.0
 
-    if tick <= 1 or tick < _LAST_TICK:
+    if tick <= 1 or tick < _LAST_TICK or race_time < _LAST_TIME - 0.5:
         _RING.clear()
+        _GRU_H = None
     _LAST_TICK = tick
+    _LAST_TIME = race_time
 
     imgs = obs.get("images") or {}
     frame = {c: _resize_rgb(imgs.get(c), _IMG_W, _IMG_H) for c in CAM_IDS}
@@ -213,13 +286,15 @@ def drive(observation):
     stacked = _stack_ring()
     ego = torch.from_numpy(extract_ego_vec(obs)).unsqueeze(0).to(_DEVICE)
     with torch.no_grad():
-        steer, throttle, brake = _MODEL(
-            stacked["front"], stacked["left"], stacked["right"], stacked["rear"], ego
+        steer, throttle, brake, _GRU_H = _MODEL.step(
+            stacked["front"], stacked["left"], stacked["right"], stacked["rear"], ego, h=_GRU_H
         )
     st = float(steer.item())
     th = float(throttle.item())
     br = float(brake.item())
-    # Mutual exclusion guard: when emergency braking, zero throttle
+    # Mutual exclusion guard: when braking, zero throttle; suppress tiny brake residue on gas
     if br > 0.35:
         th = 0.0
+    elif th > 0.35 and br < 0.10:
+        br = 0.0
     return th, br, st
