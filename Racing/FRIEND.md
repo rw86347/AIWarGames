@@ -63,3 +63,10 @@ Your `observation` dictionary contains:
 - **4 live 3D cameras (`observation["cameras"]`):** `front`, `left`, `right`, `rear` as 160x120 RGB `numpy.ndarray` frames (delivered over UDP as chunked JPEGs).
 
 You can use any framework (PyTorch, ONNX, JAX, scikit-learn, C++ via ctypes, or pure Python) — `raceharness/1` is completely model-agnostic. See `PROTOCOL.md` for the exact wire spec.
+
+## Collisions = Explosion + Elimination (no respawn)
+
+- **Any** real collision with a yellow traffic car, the other racer (or its wreck), or a guardrail makes the car explode immediately, no matter how slow the hit is.
+- The crashed car is **permanently eliminated** for the rest of that race: it stays stopped where it exploded, its throttle/brake/steer are ignored, and the scoreboard and windshield HUD show **DEAD / DNF**.
+- If one car dies, the other keeps racing and can still win by completing the laps. If **both** cars die, the heat ends after the explosion, and the loop or **Restart** starts a fresh race.
+- The dead driver's ncurses terminal shows a big red **YOU DIED** banner with the line "We regret to inform your family you died because you are a bad driver!" plus the crash reason, speed, and lap. The banner clears when the race is restarted.

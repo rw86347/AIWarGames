@@ -29,7 +29,7 @@ OFFTRACK_DECEL = 2.2      # m/s^2 extra slowing on grass
 CAR_LENGTH = 4.5          # m
 CAR_WIDTH = 1.9           # m
 CAR_RADIUS = 1.95         # m effective collision radius
-EXPLOSION_IMPACT_MPS = 4.5  # closing speed threshold for fiery explosion
+EXPLOSION_IMPACT_MPS = 0.0  # ANY real collision explodes and eliminates (no speed threshold)
 EXPLOSION_DURATION = 2.2  # seconds
 CRASH_HOLD_S = 2.4        # seconds car stays halted/charred before respawning
 RESPAWN_GRACE_S = 1.5     # brief collision grace right after respawn
@@ -146,7 +146,7 @@ TRAFFIC_PLAN = [
 ]
 
 
-def _obb_overlap(ax, ay, ah, bx, by, bh, half_l=CAR_LENGTH * 0.48, half_w=CAR_WIDTH * 0.48):
+def _obb_overlap(ax, ay, ah, bx, by, bh, half_l=CAR_LENGTH * 0.50, half_w=CAR_WIDTH * 0.50):
     """Exact 2D SAT oriented-bounding-box overlap test between two cars.
     Returns (colliding, nx, ny, depth) where (nx, ny) points from A to B.
     """
@@ -199,6 +199,13 @@ class Racer:
         self.crash_timer = 0.0
         self.crash_reason = ""
         self.grace_timer = 0.0
+        self.alive = True
+        self.eliminated = False
+        self.eliminated_reason = ""
+        self.eliminated_detail = ""
+        self.eliminated_at_s = None
+        self.eliminated_speed_kmh = 0.0
+        self.eliminated_lap = 0
         self.last_action_time = None
         self.actions_received = 0
         self.x = self.y = self.heading = 0.0
@@ -231,6 +238,7 @@ class Race:
         self.events = []
         self.explosions = []
         self._next_exp_id = 1
+        self.both_dead_at = None
 
     # ---------- traffic ----------
     def traffic(self, t=None):
@@ -248,6 +256,12 @@ class Race:
     # ---------- control ----------
     def set_action(self, slot, throttle, brake, steer):
         r = self.racers[slot]
+        if r.eliminated:
+            # Dead drivers are kicked out: ignore their inputs for the rest of this heat.
+            r.throttle = r.brake = r.steer = 0.0
+            r.last_action_time = self.time
+            r.actions_received += 1
+            return
         r.throttle = max(0.0, min(1.0, throttle))
         r.brake = max(0.0, min(1.0, brake))
         r.steer = max(-1.0, min(1.0, steer))
@@ -283,19 +297,33 @@ class Race:
             "y": exp["y"],
         })
 
-    def _crash_racer(self, r, ix, iy, reason, impact_mps):
-        if r.crashed:
+    def _crash_racer(self, r, ix, iy, reason, impact_mps, detail=None):
+        """Explode and permanently eliminate r for the rest of this heat (no respawn)."""
+        if r.eliminated or r.crashed:
             return
         r.crashed = True
         r.exploded = True
+        r.alive = False
+        r.eliminated = True
+        r.eliminated_reason = reason
+        r.eliminated_at_s = round(self.time, 2)
+        r.eliminated_speed_kmh = round(r.speed * 3.6, 1)
+        r.eliminated_lap = min(self.laps_to_win, r.laps + 1)
+        r.eliminated_detail = detail or ("Crashed (%s) at %.1f km/h on Lap %d" % (
+            reason, r.eliminated_speed_kmh, r.eliminated_lap))
         r.crash_timer = CRASH_HOLD_S
         r.crash_reason = reason
         r.crashes += 1
         r.speed *= 0.15
-        r.accel_long = -min(35.0, impact_mps * 4.0)
+        r.throttle = r.brake = r.steer = 0.0
+        r.accel_long = -min(35.0, max(8.0, impact_mps * 4.0))
         r.wheel_grip_min = 0.0
         r.wheel_skid = 1.0
-        self.trigger_explosion(ix, iy, r.slot, reason, intensity=min(1.6, 0.85 + impact_mps / 18.0))
+        self.trigger_explosion(ix, iy, r.slot, reason, intensity=min(1.6, 0.95 + impact_mps / 18.0))
+        self.events.append({
+            "t": round(self.time, 2), "event": "eliminated", "slot": r.slot,
+            "reason": reason, "detail": r.eliminated_detail,
+        })
 
     def _respawn_racer(self, r):
         r.crashed = False
@@ -322,15 +350,15 @@ class Race:
         for r in self.racers.values():
             if r.grace_timer > 0.0:
                 r.grace_timer = max(0.0, r.grace_timer - dt)
-            if r.crashed:
-                r.crash_timer -= dt
+            if r.eliminated or r.crashed:
+                # Dead: the wreck stays stopped where it exploded for the rest of the heat.
+                r.crash_timer = max(0.0, r.crash_timer - dt)
                 r.speed = max(0.0, r.speed - 14.0 * dt)
                 r.x += math.cos(r.heading) * r.speed * dt
                 r.y += math.sin(r.heading) * r.speed * dt
                 r.accel_long *= 0.7
                 r.accel_lat *= 0.7
-                if r.crash_timer <= 0.0:
-                    self._respawn_racer(r)
+                r.throttle = r.brake = r.steer = 0.0
             else:
                 self._drive(r, dt)
         self._collisions(traffic)
@@ -387,7 +415,7 @@ class Race:
         r.body_slip = 0.0
 
     def _barrier_check(self, r):
-        if r.crashed or r.grace_timer > 0.0:
+        if r.eliminated or r.crashed:
             return
         wall = self.track.width / 2.0 + BARRIER_OFFSET
         if abs(r.lateral) >= wall:
@@ -399,56 +427,58 @@ class Race:
             r.y = y + ny * r.lateral
             impact = r.speed
             r.contacts += 1
-            if impact >= EXPLOSION_IMPACT_MPS:
-                self._crash_racer(r, r.x, r.y, "barrier crash", impact)
-            else:
-                r.speed *= 0.35
-                r.heading = wrap_angle(th)
+            self.events.append({"t": round(self.time, 2), "event": "contact", "who": "%s-guardrail" % r.slot,
+                                "impact_mps": round(impact, 2)})
+            # ANY guardrail hit is fatal.
+            self._crash_racer(r, r.x, r.y, "hit guardrail", impact,
+                              detail="Crashed into the guardrail at %.1f km/h on Lap %d" % (
+                                  impact * 3.6, min(self.laps_to_win, r.laps + 1)))
 
     def _collisions(self, traffic):
-        # Racer vs Racer
+        # Racer vs Racer (a live car that hits the other car OR its wreck is eliminated too)
         ra, rb = self.racers["A"], self.racers["B"]
-        if not (ra.crashed or rb.crashed or ra.grace_timer > 0.0 or rb.grace_timer > 0.0):
+        if not (ra.eliminated and rb.eliminated):
             hit, nx, ny, depth = _obb_overlap(ra.x, ra.y, ra.heading, rb.x, rb.y, rb.heading)
             if hit:
                 push = depth * 0.5 + 0.08
-                ra.x -= nx * push
-                ra.y -= ny * push
-                rb.x += nx * push
-                rb.y += ny * push
+                if not ra.eliminated:
+                    ra.x -= nx * push * (2.0 if rb.eliminated else 1.0)
+                    ra.y -= ny * push * (2.0 if rb.eliminated else 1.0)
+                if not rb.eliminated:
+                    rb.x += nx * push * (2.0 if ra.eliminated else 1.0)
+                    rb.y += ny * push * (2.0 if ra.eliminated else 1.0)
                 vax, vay = ra.speed * math.cos(ra.heading), ra.speed * math.sin(ra.heading)
                 vbx, vby = rb.speed * math.cos(rb.heading), rb.speed * math.sin(rb.heading)
                 closing = (vax - vbx) * nx + (vay - vby) * ny
                 impact = max(abs(closing), abs(ra.speed - rb.speed) * 0.5)
-                ra.contacts += 1
-                rb.contacts += 1
-                self.events.append({"t": round(self.time, 2), "event": "contact", "who": "A-B", "impact_mps": round(impact, 2)})
                 ix, iy = 0.5 * (ra.x + rb.x), 0.5 * (ra.y + rb.y)
-                if impact >= EXPLOSION_IMPACT_MPS:
-                    self._crash_racer(ra, ix, iy, "collision with Driver B", impact)
-                    self._crash_racer(rb, ix, iy, "collision with Driver A", impact)
-                else:
-                    ra.speed *= 0.55
-                    rb.speed *= 0.55
-                    ra.heading = wrap_angle(ra.heading + 0.12 * (-ny * math.cos(ra.heading) + nx * math.sin(ra.heading)))
-                    rb.heading = wrap_angle(rb.heading - 0.12 * (-ny * math.cos(rb.heading) + nx * math.sin(rb.heading)))
+                was_dead = {"A": ra.eliminated, "B": rb.eliminated}
+                for me, other in ((ra, rb), (rb, ra)):
+                    if me.eliminated:
+                        continue
+                    me.contacts += 1
+                    self.events.append({"t": round(self.time, 2), "event": "contact",
+                                        "who": "%s-%s" % (me.slot, other.slot), "impact_mps": round(impact, 2)})
+                    wreck = " (wreck)" if was_dead[other.slot] else ""
+                    self._crash_racer(me, ix, iy, "hit Car %s" % other.slot, impact,
+                                      detail="Crashed into Car %s%s at %.1f km/h on Lap %d" % (
+                                          other.slot, wreck, me.speed * 3.6, min(self.laps_to_win, me.laps + 1)))
 
-        # Racer vs Yellow Traffic (predetermined traffic never deflects; racer takes full real impact!)
+        # Racer vs Yellow Traffic: ANY touch is fatal (traffic never deflects).
         for r in self.racers.values():
-            if r.crashed or r.grace_timer > 0.0:
+            if r.eliminated or r.crashed:
                 continue
             for c in traffic:
                 hit, nx, ny, depth = _obb_overlap(r.x, r.y, r.heading, c["x"], c["y"], c["heading"])
                 if not hit:
                     continue
-                # Push racer completely out of traffic car so it NEVER ghosts through
                 push = depth + 0.15
                 r.x -= nx * push
                 r.y -= ny * push
                 vrx, vry = r.speed * math.cos(r.heading), r.speed * math.sin(r.heading)
                 vtx, vty = c["speed"] * math.cos(c["heading"]), c["speed"] * math.sin(c["heading"])
                 closing = (vrx - vtx) * nx + (vry - vty) * ny
-                impact = max(closing, abs(r.speed - c["speed"]), 5.0 if r.speed > 7.0 else 0.0)
+                impact = max(closing, abs(r.speed - c["speed"]), 0.0)
                 r.contacts += 1
                 self.events.append({
                     "t": round(self.time, 2),
@@ -457,12 +487,10 @@ class Race:
                     "impact_mps": round(impact, 2),
                 })
                 ix, iy = 0.5 * (r.x + c["x"]), 0.5 * (r.y + c["y"])
-                if impact >= EXPLOSION_IMPACT_MPS:
-                    self._crash_racer(r, ix, iy, "collision with %s" % c["id"], impact)
-                    break
-                else:
-                    r.speed = min(r.speed * 0.35, c["speed"] * 0.8)
-                    r.heading = wrap_angle(r.heading + 0.18 * (1.0 if r.lateral >= c["lateral"] else -1.0))
+                self._crash_racer(r, ix, iy, "hit traffic %s" % c["id"], impact,
+                                  detail="Crashed into yellow traffic %s at %.1f km/h on Lap %d" % (
+                                      c["id"], r.speed * 3.6, min(self.laps_to_win, r.laps + 1)))
+                break
 
     def _locate_and_count(self, r):
         idx, s, lat = self.track.locate(r.x, r.y, r.idx)
@@ -486,10 +514,21 @@ class Race:
 
     def _check_end(self):
         rs = list(self.racers.values())
+        alive = [r for r in rs if not r.eliminated]
         if any(r.finished for r in rs):
             self.state = "finished"
             winner = [r.slot for r in rs if r.finish_order == 1][0]
             self.end_reason = "racer %s completed %d laps" % (winner, self.laps_to_win)
+        elif not alive:
+            # Both dead: let the explosions play out, then end the heat.
+            if self.both_dead_at is None:
+                self.both_dead_at = self.time
+            elif self.time - self.both_dead_at >= EXPLOSION_DURATION + 0.6:
+                self.state = "finished"
+                self.end_reason = "both racers died - no survivors"
+        elif len(alive) == 1 and self.time >= self.max_time:
+            self.state = "finished"
+            self.end_reason = "racer %s wins - opponent died" % alive[0].slot
         elif self.time >= self.max_time:
             self.state = "finished"
             self.end_reason = "timeout after %.1f s" % self.max_time
@@ -608,6 +647,11 @@ class Race:
             "exploded": r.exploded,
             "crash_reason": r.crash_reason,
             "crashes": r.crashes,
+            "alive": not r.eliminated,
+            "eliminated": r.eliminated,
+            "eliminated_reason": r.eliminated_reason,
+            "eliminated_detail": r.eliminated_detail,
+            "eliminated_at_s": r.eliminated_at_s,
             "lap": r.laps,
             "laps_total": self.laps_to_win,
             "lap_progress": round((r.s % L) / L, 4),
@@ -635,6 +679,11 @@ class Race:
             "exploded": r.exploded,
             "crash_reason": r.crash_reason,
             "crashes": r.crashes,
+            "alive": not r.eliminated,
+            "eliminated": r.eliminated,
+            "eliminated_reason": r.eliminated_reason,
+            "eliminated_detail": r.eliminated_detail,
+            "eliminated_at_s": r.eliminated_at_s,
             "speed_mps": round(r.speed, 3),
             "speed_kmh": round(r.speed * 3.6, 2),
             "x": round(r.x, 2),
@@ -671,6 +720,9 @@ class Race:
                     "lateral": r.lateral, "throttle": r.throttle, "brake": r.brake, "steer": r.steer,
                     "finished": r.finished, "offtrack": r.offtrack, "contacts": r.contacts,
                     "crashes": r.crashes, "crashed": r.crashed, "exploded": r.exploded,
+                    "alive": not r.eliminated, "eliminated": r.eliminated,
+                    "eliminated_reason": r.eliminated_reason, "eliminated_detail": r.eliminated_detail,
+                    "eliminated_at_s": r.eliminated_at_s,
                     "crash_reason": r.crash_reason, "crash_timer": r.crash_timer,
                     "accel_long": r.accel_long, "accel_lat": r.accel_lat,
                     "wheel_grip_min": r.wheel_grip_min, "wheel_skid": r.wheel_skid,

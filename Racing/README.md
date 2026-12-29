@@ -13,3 +13,5 @@ See [`FRIEND.md`](FRIEND.md) to build your own AI driver in `policy.py`, and [`P
 ```
 - **Car A (Red):** `NewWeights-S2` (`checkpoints/residual_rl_s2/best_val.pt`)
 - **Car B (Blue):** `OldWeights-S1` (`checkpoints/residual_rl_s1/best_val.pt`)
+
+**Collisions are fatal:** any hit with traffic, the other car, or a guardrail explodes and permanently eliminates that car (DEAD / DNF, no respawn). The dead driver's terminal shows a big YOU DIED banner until Restart.

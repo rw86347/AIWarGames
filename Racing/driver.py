@@ -92,6 +92,7 @@ class Driver:
         self.images = {c: None for c in P.CAM_IDS}
         self.image_frame = None
         self.images_complete = 0
+        self.dead_logged = False
         self.pending_obs = None
         self.pending_obs_at = None
 
@@ -202,7 +203,13 @@ class Driver:
         self.obs = msg
         self.obs_count += 1
         rstate = msg.get("race_state")
-        if rstate == "finished":
+        if msg.get("eliminated") or msg.get("crashed"):
+            self.race_over = rstate == "finished"
+            self.status = "YOU DIED"
+            if not self.dead_logged:
+                self.dead_logged = True
+                self.log("YOU DIED - ELIMINATED: " + str(msg.get("eliminated_detail") or msg.get("crash_reason")))
+        elif rstate == "finished":
             self.race_over = True
             self.status = "race finished"
         elif rstate == "paused":
@@ -210,11 +217,10 @@ class Driver:
             self.status = "PAUSED"
         elif rstate == "waiting":
             self.race_over = False
+            self.dead_logged = False
             self.status = "connected (waiting)"
-        elif msg.get("crashed") or msg.get("exploded"):
-            self.race_over = False
-            self.status = "BOOM! CRASHED"
         else:
+            self.dead_logged = False
             self.race_over = False
             self.status = "racing"
 
@@ -229,6 +235,8 @@ class Driver:
         except Exception as e:
             t, b, st = 0.0, 0.0, 0.0
             self.message = "policy error: %s" % e
+        if msg.get("eliminated") or msg.get("crashed"):
+            t, b, st = 0.0, 0.0, 0.0
         self.throttle = P.clamp(t, 0.0, 1.0)
         self.brake = P.clamp(b, 0.0, 1.0)
         self.steer = P.clamp(st, -1.0, 1.0)
@@ -285,6 +293,70 @@ def steer_bar(steer, half):
     return "[" + "".join(cells) + "]"
 
 
+DEATH_QUOTE = "We regret to inform your family you died because you are a bad driver!"
+
+BIG_FONT = {
+    "Y": ["Y   Y", " Y Y ", "  Y  ", "  Y  ", "  Y  "],
+    "O": [" OOO ", "O   O", "O   O", "O   O", " OOO "],
+    "U": ["U   U", "U   U", "U   U", "U   U", " UUU "],
+    "D": ["DDDD ", "D   D", "D   D", "D   D", "DDDD "],
+    "I": ["IIIII", "  I  ", "  I  ", "  I  ", "IIIII"],
+    "E": ["EEEEE", "E    ", "EEEE ", "E    ", "EEEEE"],
+    " ": ["   ", "   ", "   ", "   ", "   "],
+}
+
+
+def big_text(text):
+    rows = ["", "", "", "", ""]
+    for ch in text:
+        g = BIG_FONT.get(ch, BIG_FONT[" "])
+        for i in range(5):
+            rows[i] += g[i].replace(ch if ch != " " else "?", "#") + "  "
+    return rows
+
+
+def draw_death_banner(scr, d, colors, h, w):
+    o = d.obs or {}
+    red = colors["bad"] | curses.A_BOLD
+    top = 4
+    width = max(20, w - 2)
+    border = "+" + "=" * (width - 2) + "+"
+    def put(row, text, attr):
+        if 0 <= row < h:
+            x = max(0, (w - len(text)) // 2)
+            try:
+                scr.addnstr(row, x, text, max(0, w - x - 1), attr)
+            except curses.error:
+                pass
+    # Blank every row the banner covers so the dashboard underneath cannot show through.
+    for row in range(top, min(h, top + 16)):
+        try:
+            scr.addnstr(row, 0, " " * max(0, w - 1), max(0, w - 1))
+        except curses.error:
+            pass
+    put(top, border, red)
+    rows = big_text("YOU DIED")
+    if w < 50:
+        rows = ["Y O U   D I E D"]
+    for i, line in enumerate(rows):
+        put(top + 1 + i, line, red | curses.A_REVERSE if w >= 50 else red)
+    y = top + 1 + len(rows)
+    put(y, "***  E L I M I N A T E D   F R O M   T H E   R A C E  ***", red)
+    put(y + 1, border, red)
+    put(y + 2, DEATH_QUOTE, curses.A_BOLD | colors.get("steer", 0))
+    detail = o.get("eliminated_detail") or ("Crashed (%s)" % (o.get("eliminated_reason") or o.get("crash_reason") or "collision"))
+    put(y + 3, detail, red)
+    at = o.get("eliminated_at_s")
+    reason = o.get("eliminated_reason") or o.get("crash_reason") or "collision"
+    put(y + 4, "Reason: %s%s" % (reason, ("   at race time %.1fs" % at) if isinstance(at, (int, float)) else ""), red)
+    put(y + 5, "Gas 0%   Brake 0%   Steer 0.00   -   your inputs are ignored", curses.A_DIM)
+    if o.get("race_state") == "finished":
+        put(y + 6, "Race over.  Waiting for Restart...", curses.A_BOLD)
+    else:
+        put(y + 6, "You are out for the rest of this race.  Waiting for Restart...", curses.A_BOLD)
+    put(y + 7, border, red)
+
+
 def draw(scr, d, colors):
     scr.erase()
     h, w = scr.getmaxyx()
@@ -300,7 +372,7 @@ def draw(scr, d, colors):
     title_attr = colors.get("slot_" + who, colors.get("slot", 0)) | curses.A_BOLD | curses.A_REVERSE
     scr.addnstr(0, 0, title.ljust(max(0, w - 1)), max(0, w - 1), title_attr)
 
-    bad = d.status in ("REJECTED", "VERSION MISMATCH", "BOOM! CRASHED", "NO VIEWER")
+    bad = d.status in ("REJECTED", "VERSION MISMATCH", "BOOM! CRASHED", "NO VIEWER", "YOU DIED")
     st_color = colors["bad"] if bad else (colors["steer"] if d.status == "PAUSED" else colors["ok"])
     hb = "LIVE (#%d)" % d.hb_sent if d.slot else "WAITING"
     scr.addnstr(1, 1, "Status: %-18s  HB: %s" % (d.status, hb), w - 2, st_color | curses.A_BOLD)
@@ -329,6 +401,8 @@ def draw(scr, d, colors):
         scr.addnstr(12, 1, ">>> BOOM! CRASHED (%s) - RESPAWNING <<<" % reason, w - 2, colors["bad"] | curses.A_BOLD)
     elif h > 12:
         scr.addnstr(12, 1, "obs: %d   4-cam frames: %d   q = quit" % (d.obs_count, d.images_complete), w - 2, curses.A_DIM)
+    if o.get("eliminated") or o.get("crashed"):
+        draw_death_banner(scr, d, colors, h, w)
     scr.refresh()
 
 
@@ -420,7 +494,23 @@ def main(argv=None):
         pol_mod.load_weights(args.weights)
     d = Driver(args, pol_mod)
     if args.no_curses or not sys.stdout.isatty():
-        code = loop(d, lambda: None, lambda: -1)
+        state = {"dead": False}
+        def plain_redraw():
+            o = d.obs or {}
+            dead = bool(o.get("eliminated") or o.get("crashed"))
+            if dead and not state["dead"]:
+                print("=" * 70)
+                for line in big_text("YOU DIED"):
+                    print(line)
+                print("*** ELIMINATED FROM THE RACE ***")
+                print(DEATH_QUOTE)
+                print(o.get("eliminated_detail") or o.get("crash_reason"))
+                print("Waiting for Restart...")
+                print("=" * 70, flush=True)
+            elif state["dead"] and not dead:
+                print("Restart: back in the race.", flush=True)
+            state["dead"] = dead
+        code = loop(d, plain_redraw, lambda: -1)
         print("driver %s (%s): %s - %s" % (d.slot or args.slot, d.name, d.status, d.message))
     else:
         code = curses.wrapper(lambda scr: run_curses(scr, d))

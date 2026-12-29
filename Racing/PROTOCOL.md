@@ -76,3 +76,14 @@ Full physics observation: `tick`, `race_time`, `race_state` (`"waiting"` | `"rac
 
 ### 7. `bye` / `reject`
 Clean disconnect (`bye`) or version/slot error (`reject`).
+
+## Elimination fields (added to obs, still raceharness/1 v=1)
+
+Every obs (and its physics dict) now carries:
+- alive (bool): false once this car has crashed.
+- eliminated (bool): true once this car has crashed; stays true until the race is restarted.
+- eliminated_reason (str): e.g. "hit traffic T3", "hit Car B", "hit guardrail".
+- eliminated_detail (str): e.g. "Crashed into yellow traffic T3 at 54.2 km/h on Lap 2".
+- eliminated_at_s (float or null): race time of the crash.
+
+Any collision explodes and eliminates the car; there is no respawn. Actions from an eliminated driver are ignored. driver.py shows the YOU DIED banner while eliminated is true and clears it when a restarted race reports eliminated false. Older clients that ignore these fields keep working.

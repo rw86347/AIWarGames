@@ -388,6 +388,8 @@ class Viewer:
         for s in ("A", "B"):
             r = snap["racers"][s]
             prog = r["laps"] * L + r["s"]
+            if r.get("eliminated"):
+                prog -= 1e6   # dead cars rank below any live car
             order.append((prog, s, r))
         order.sort(key=lambda t: -t[0])
         lead_prog = order[0][0]
@@ -418,7 +420,10 @@ class Viewer:
             self.text(self.names.get(slot, "Driver-" + slot)[:18], (260, ry + 5), "sb", (245, 245, 250))
 
             self.text("%d/%d" % (r["laps"], self.race.laps_to_win), (428, ry + 6), "sb", (255, 255, 255))
-            if row_i == 0:
+            if r.get("eliminated"):
+                gap_s = "DEAD/DNF"
+                gap_col = (255, 80, 70)
+            elif row_i == 0:
                 gap_s = "LEADER"
                 gap_col = (120, 245, 140)
             else:
@@ -514,8 +519,11 @@ class Viewer:
             box = pg.Rect(wrect.centerx - 165, wrect.y + 14, 330, 46)
             pg.draw.rect(self.screen, (150, 20, 15), box, border_radius=6)
             pg.draw.rect(self.screen, (255, 220, 80), box, 2, border_radius=6)
-            t1 = self.fonts["m"].render("BOOM! CRASHED", True, (255, 245, 120))
-            t2 = self.fonts["xs"].render(r.crash_reason or "collision", True, (255, 230, 220))
+            if r.eliminated and r.crash_timer <= 1.2:
+                t1 = self.fonts["m"].render("DEAD / DNF - ELIMINATED", True, (255, 90, 80))
+            else:
+                t1 = self.fonts["m"].render("BOOM! CRASHED", True, (255, 245, 120))
+            t2 = self.fonts["xs"].render((r.eliminated_reason or r.crash_reason or "collision") + "  -  out for this race", True, (255, 230, 220))
             self.screen.blit(t1, (box.centerx - t1.get_width() // 2, box.y + 4))
             self.screen.blit(t2, (box.centerx - t2.get_width() // 2, box.y + 26))
 
