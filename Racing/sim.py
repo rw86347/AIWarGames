@@ -561,70 +561,24 @@ class Race:
         }
 
     def observation(self, slot):
+        """Return strictly own-car ego physics & race status (NO other-car ground truth).
+
+        Vision-only fairness rule: CLI drivers receive ONLY their 4 camera images
+        (delivered as CAM datagrams) plus their own vehicle's ego physics/status here.
+        No rival coordinates, no traffic list, and no ground-truth track lookahead.
+        """
         r = self.racers[slot]
-        tr = self.track
-        _, _, th, _, _ = tr.frame_at(r.s)
-        look_d = [10, 20, 30, 45, 60, 80]
-        kap_d = [0, 8, 16, 26, 38, 52, 70, 92]
-        hdg_d = [12, 24, 40, 60, 85, 110]
-        curv = [round(tr.curvature_at(r.s + d), 5) for d in look_d]
-        herr = []
-        for d in look_d:
-            _, _, h2, _, _ = tr.frame_at(r.s + d)
-            herr.append(round(wrap_angle(h2 - r.heading), 4))
-        kap = [round(tr.curvature_at(r.s + d), 5) for d in kap_d]
-        hdg_look = []
-        for d in hdg_d:
-            _, _, h2, _, _ = tr.frame_at(r.s + d)
-            hdg_look.append(round(wrap_angle(h2 - th), 4))
-        half = tr.width / 2.0
-        ch, sh = math.cos(r.heading), math.sin(r.heading)
-        neigh = []
-        others = []
-        for o in self.racers.values():
-            if o is not r:
-                others.append(("opponent", o.slot, o.x, o.y, o.speed, o.heading, o.s, o.lateral))
-        for c in self.traffic():
-            others.append(("traffic", c["id"], c["x"], c["y"], c["speed"], c["heading"], c["s"], c["lateral"]))
-        L = tr.length
-        for kind, oid, x, y, sp, h, os_, olat in others:
-            dx, dy = x - r.x, y - r.y
-            fwd = dx * ch + dy * sh
-            left = -dx * sh + dy * ch
-            ds = (os_ - r.s + L / 2.0) % L - L / 2.0
-            neigh.append({
-                "kind": kind,
-                "id": oid,
-                "ds": round(ds, 2),
-                "dlat": round(olat - r.lateral, 2),
-                "dv": round(sp - r.speed, 2),
-                "speed": round(sp, 2),
-                "speed_mps": round(sp, 2),
-                "forward_m": round(fwd, 2),
-                "left_m": round(left, 2),
-                "distance_m": round(math.hypot(dx, dy), 2),
-                "lateral_m": round(olat, 2),
-            })
-        neigh.sort(key=lambda n: n["distance_m"])
-        heading_err = wrap_angle(r.heading - th)
         lon_g = r.accel_long / 9.81
         lat_g = r.accel_lat / 9.81
         tot_g = math.hypot(lon_g, lat_g)
         physics = {
             "speed_ms": round(r.speed, 3),
             "speed_kmh": round(r.speed * 3.6, 2),
-            "vx": round(r.speed, 3),
-            "vy": 0.0,
-            "vx_world": round(r.speed * ch, 3),
-            "vy_world": round(r.speed * sh, 3),
             "accel_long_g": round(lon_g, 4),
             "accel_lat_g": round(lat_g, 4),
             "total_g": round(tot_g, 4),
             "accel_long_mps2": round(r.accel_long, 3),
             "accel_lat_mps2": round(r.accel_lat, 3),
-            "heading_rad": round(r.heading, 4),
-            "heading_err_rad": round(heading_err, 4),
-            "track_heading_rad": round(th, 4),
             "yaw_rate_rad_s": round(r.yaw_rate, 4),
             "body_slip_angle_rad": round(r.body_slip, 4),
             "wheel_grip_min": round(r.wheel_grip_min, 3),
@@ -636,11 +590,6 @@ class Race:
             "throttle": round(r.throttle, 3),
             "brake": round(r.brake, 3),
             "steer": round(r.steer, 3),
-            "s": round(r.s, 2),
-            "lat": round(r.lateral, 3),
-            "half_w": round(half, 3),
-            "left_edge_clearance_m": round(half - r.lateral, 3),
-            "right_edge_clearance_m": round(half + r.lateral, 3),
             "offtrack": r.offtrack,
             "sliding": r.sliding,
             "crashed": r.crashed,
@@ -654,18 +603,6 @@ class Race:
             "eliminated_at_s": r.eliminated_at_s,
             "lap": r.laps,
             "laps_total": self.laps_to_win,
-            "lap_progress": round((r.s % L) / L, 4),
-            "distance_to_finish_m": round((L - r.s) % L, 2),
-            "lookahead_distances_m": look_d,
-            "lookahead_curvature": curv,
-            "lookahead_heading_error": herr,
-            "curvature_lookahead_distances_m": kap_d,
-            "curvature_lookahead": kap,
-            "heading_lookahead_distances_m": hdg_d,
-            "heading_lookahead": hdg_look,
-            "nearby_cars": neigh,
-            "x": round(r.x, 2),
-            "y": round(r.y, 2),
         }
         return {
             "tick": self.tick,
@@ -686,21 +623,7 @@ class Race:
             "eliminated_at_s": r.eliminated_at_s,
             "speed_mps": round(r.speed, 3),
             "speed_kmh": round(r.speed * 3.6, 2),
-            "x": round(r.x, 2),
-            "y": round(r.y, 2),
-            "heading": round(r.heading, 4),
-            "track_heading": round(th, 4),
-            "heading_error": round(heading_err, 4),
-            "lateral_m": round(r.lateral, 3),
             "offtrack": r.offtrack,
-            "s_m": round(r.s, 2),
-            "lap_length_m": round(L, 2),
-            "distance_to_finish_m": round((L - r.s) % L, 2),
-            "track_width_m": tr.width,
-            "lookahead_distances_m": look_d,
-            "lookahead_curvature": curv,
-            "lookahead_heading_error": herr,
-            "neighbors": neigh,
             "throttle": round(r.throttle, 3),
             "brake": round(r.brake, 3),
             "steer": round(r.steer, 3),

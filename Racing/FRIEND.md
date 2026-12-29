@@ -54,13 +54,13 @@ Implement a single function in `policy.py`:
 ```python
 def drive(observation: dict) -> tuple[float, float, float]:
     """Return (throttle, brake, steer):
-       throttle in [0, 1], brake in [0, 1], steer in [-1, 1] (+left, -right)."""
+       throttle in [0, 1], brake in [0, 1], steer in [-1, 1] (-left, +right)."""
 ```
 
-Your `observation` dictionary contains:
-- **Full vehicle telemetry:** `speed_ms`, `vx`, `vy`, `accel_long_g`, `accel_lat_g`, `total_g`, `heading_rad`, `heading_err_rad`, `yaw_rate_rad_s`, `body_slip_angle_rad`, `wheel_grip_min`, `wheel_skid`, `jerk_long_ms3`, `jerk_lat_ms3`, `steer_oscillation_rate`, `lateral_oscillation_rate`, `crashed`, `exploded`, `crash_reason`, `crashes`, `laps`, `s_m`, `lateral_m`.
-- **Track & traffic:** `road_ahead` (lookahead centerline points), `nearby_cars` (other racer + yellow traffic cars).
-- **4 live 3D cameras (`observation["cameras"]`):** `front`, `left`, `right`, `rear` as 160x120 RGB `numpy.ndarray` frames (delivered over UDP as chunked JPEGs).
+Your `observation` dictionary follows the **strict vision + own-car ego physics** rule (**no other-car ground truth** is ever sent over UDP):
+- **Own-car ego physics & status (`observation["physics"]`):** `speed_ms`, `speed_kmh`, `accel_long_g`, `accel_lat_g`, `total_g`, `yaw_rate_rad_s`, `body_slip_angle_rad`, `wheel_grip_min`, `wheel_skid`, `jerk_long_mps3`, `jerk_lat_mps3`, `long_oscillation_mps2`, `lat_oscillation_mps2`, `throttle`, `brake`, `steer`, `offtrack`, `sliding`, `crashed`, `exploded`, `eliminated`, `crash_reason`, `crashes`, `lap`, `laps_total`.
+- **No privileged opponent/traffic data:** Rival coordinates, traffic positions/speeds, and ground-truth track lookahead are intentionally excluded from UDP observations. Your AI must see other cars, blind spots, and corners purely from its cameras!
+- **4 live 3D cameras (`observation["images"]`):** `front`, `left`, `right`, `rear` as 120x160x3 RGB `numpy.ndarray` frames (delivered over UDP as chunked JPEGs).
 
 You can use any framework (PyTorch, ONNX, JAX, scikit-learn, C++ via ctypes, or pure Python) — `raceharness/1` is completely model-agnostic. See `PROTOCOL.md` for the exact wire spec.
 

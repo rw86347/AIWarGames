@@ -58,7 +58,7 @@ The Viewer's **START** button is strictly locked until BOTH Driver A and Driver 
 ```
 
 ### 5. `obs` (Viewer -> CLI driver, 20 Hz)
-Full physics observation: `tick`, `race_time`, `race_state` (`"waiting"` | `"racing"` | `"paused"` | `"finished"`), `slot`, `laps`, `laps_to_win`, `s_m`, `lateral_m`, `speed_ms`, `vx`, `vy`, `accel_long_g`, `accel_lat_g`, `total_g`, `heading_rad`, `heading_err_rad`, `yaw_rate_rad_s`, `body_slip_angle_rad`, `wheel_grip_min`, `wheel_skid`, `jerk_long_ms3`, `jerk_lat_ms3`, `steer_oscillation_rate`, `lateral_oscillation_rate`, `crashed`, `exploded`, `crash_reason`, `crashes`, `contacts`, `road_ahead`, `nearby_cars`.
+Strict vision + own-car ego physics observation (**NO other-car coordinates, NO traffic list, NO ground-truth track lookahead**): `tick`, `time_s`, `race_state` (`"waiting"` | `"racing"` | `"paused"` | `"finished"`), `slot`, `lap`, `laps_total`, `finished`, `speed_mps`, `speed_kmh`, `offtrack`, `throttle`, `brake`, `steer`, `crashed`, `exploded`, `crash_reason`, `crashes`, `alive`, `eliminated`, `eliminated_reason`, `eliminated_detail`, `eliminated_at_s`, plus `physics` (`speed_ms`, `speed_kmh`, `accel_long_g`, `accel_lat_g`, `total_g`, `accel_long_mps2`, `accel_lat_mps2`, `yaw_rate_rad_s`, `body_slip_angle_rad`, `wheel_grip_min`, `wheel_skid`, `jerk_long_mps3`, `jerk_lat_mps3`, `long_oscillation_mps2`, `lat_oscillation_mps2`, `throttle`, `brake`, `steer`, `offtrack`, `sliding`, and elimination/lap status). All awareness of the road, corners, rival racer, and traffic cars MUST come from the 4 camera images (`front`, `left`, `right`, `rear`).
 
 ### 6. `action` (CLI driver -> Viewer)
 ```json
