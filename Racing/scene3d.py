@@ -201,7 +201,7 @@ class Scene3D:
         self.traffic_wheels = {}
         for p in traffic_plan:
             kind = p.get("kind", "yellow_car")
-            root, wheels = build_traffic_model(kind, self.loader, self.models_dir, self._build_car)
+            root, wheels = build_traffic_model(kind, self.loader, self.models_dir, self._build_car, traffic_id=p.get("id"))
             root.reparentTo(self.render)
             self.traffic_nodes[p["id"]] = root
             self.traffic_wheels[p["id"]] = wheels

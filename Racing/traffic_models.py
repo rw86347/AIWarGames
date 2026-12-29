@@ -16,6 +16,8 @@ import os
 
 from panda3d.core import (
     Filename,
+    MaterialAttrib,
+    TextureAttrib,
     Geom,
     GeomNode,
     GeomTriangles,
@@ -350,15 +352,125 @@ def _fit(node, root, scale, heading=0.0):
     return holder
 
 
-def build_traffic_model(kind, loader, models_dir, build_car):
+# Teddy's racing-io sports cars, used as the yellow-car traffic.
+# Source GLBs are Draco-compressed; these copies are decoded so Panda3D can load them.
+# heading: rotation about Z that turns the model's nose to +Y.
+HD_TRAFFIC_CARS = (
+    {"name": "r8", "file": "r8.glb", "heading": 180.0, "label": "Audi R8"},
+    {"name": "concept", "file": "concept.glb", "heading": 180.0, "label": "Legend GT"},
+    {"name": "apex", "file": "apex.glb", "heading": 180.0, "label": "Apex GT"},
+)
+HD_CAR_LENGTH = 4.5  # metres, matches the yellow-car collision length
+HD_CAR_WIDTH = 1.9   # metres, matches the yellow-car collision width
+_HD_PROTO = {}
+
+
+def _racing_io_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "models", "racing_io")
+
+
+def hd_car_for_id(traffic_id):
+    """Pick one of the three racing-io cars from a traffic id such as T1, T2, ..."""
+    n = 0
+    digits = "".join(ch for ch in str(traffic_id) if ch.isdigit())
+    if digits:
+        n = int(digits) - 1
+    return HD_TRAFFIC_CARS[n % len(HD_TRAFFIC_CARS)]
+
+
+
+def _fix_pbr_for_fixed_function(root):
+    """Panda3D fixed-function lighting uses Material.diffuse, not PBR baseColor.
+
+    panda3d-gltf stores the glTF base color in baseColor and binds metallic-
+    roughness fallback textures, which makes these cars render flat white in
+    the racing scene. Copy baseColor into diffuse/ambient and drop the fallback
+    texture stages so the original paint shows.
+    """
+    for np in root.findAllMatches("**/+GeomNode"):
+        gn = np.node()
+        for i in range(gn.getNumGeoms()):
+            state = gn.getGeomState(i)
+            ma = state.getAttrib(MaterialAttrib.getClassType())
+            if ma is None:
+                continue
+            mat = ma.getMaterial()
+            if mat is None:
+                continue
+            mat = mat.__class__(mat)
+            bc = mat.getBaseColor()
+            mat.setDiffuse(bc)
+            mat.setAmbient(type(bc)(bc[0] * 0.55, bc[1] * 0.55, bc[2] * 0.55, bc[3]))
+            state = state.setAttrib(MaterialAttrib.make(mat))
+            ta = state.getAttrib(TextureAttrib.getClassType())
+            if ta is not None:
+                new_ta = TextureAttrib.make()
+                kept = False
+                for si in range(ta.getNumOnStages()):
+                    stage = ta.getOnStage(si)
+                    tex = ta.getOnTexture(stage)
+                    name = tex.getName() if tex else ""
+                    if "fallback" in name:
+                        continue
+                    if si == 0 or stage.getMode() == stage.MModulate:
+                        new_ta = new_ta.addOnStage(stage, tex)
+                        kept = True
+                if kept:
+                    state = state.setAttrib(new_ta)
+                else:
+                    state = state.removeAttrib(TextureAttrib.getClassType())
+            gn.setGeomState(i, state)
+            # This scene ignores glTF material colors; node color is respected.
+            np.setColor(bc[0], bc[1], bc[2], bc[3], 1)
+
+
+def _hd_prototype(loader, spec):
+    key = spec["name"]
+    if key in _HD_PROTO:
+        return _HD_PROTO[key]
+    path = os.path.join(_racing_io_dir(), spec["file"])
+    model = loader.loadModel(Filename.fromOsSpecific(path))
+    root = NodePath("hd_" + key)
+    holder = root.attachNewNode("fit")
+    model.reparentTo(holder)
+    holder.setH(spec["heading"])
+    lo, hi = holder.getTightBounds()
+    length = max(hi.y - lo.y, 0.001)
+    width = max(hi.x - lo.x, 0.001)
+    # Uniform scale that fits inside the yellow-car collision box (4.5 m x 1.9 m).
+    holder.setScale(min(HD_CAR_LENGTH / length, HD_CAR_WIDTH / width))
+    _fix_pbr_for_fixed_function(root)
+    lo, hi = holder.getTightBounds()
+    cx = (lo.x + hi.x) * 0.5
+    cy = (lo.y + hi.y) * 0.5
+    holder.setPos(-cx, -cy, -lo.z)
+    _HD_PROTO[key] = root
+    return root
+
+
+def build_hd_traffic_car(loader, traffic_id):
+    spec = hd_car_for_id(traffic_id)
+    proto = _hd_prototype(loader, spec)
+    root = NodePath("traffic_" + spec["name"])
+    proto.copyTo(root)
+    return root, []
+
+
+def build_traffic_model(kind, loader, models_dir, build_car, traffic_id=None):
     """Return (root NodePath, wheels list) for a traffic type.
 
-    build_car is Scene3D._build_car, reused for the yellow car and the box truck so
-    they use exactly the existing MetaDrive car assembly (body + 4 wheels).
+    build_car is Scene3D._build_car, reused for the box truck so
+    it uses exactly the existing MetaDrive car assembly (body + 4 wheels).
+    Yellow-car traffic uses Teddy's racing-io sports cars (R8, Legend GT, Apex GT).
     """
     yellow = Vec4(0.96, 0.80, 0.08, 1.0)
     if kind == "yellow_car":
-        return build_car("130", yellow, is_racer=False)[:2]
+        if traffic_id is None:
+            traffic_id = "T1"
+        try:
+            return build_hd_traffic_car(loader, traffic_id)
+        except Exception:
+            return build_car("130", yellow, is_racer=False)[:2]
     if kind == "box_truck":
         root, wheels, _ = build_car("truck", Vec4(1.0, 1.0, 1.0, 1.0), is_racer=False)
         return root, wheels

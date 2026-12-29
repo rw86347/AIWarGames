@@ -1,0 +1,9 @@
+CarConcept.glb — Khronos glTF Sample Assets
+License: CC BY 4.0
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+
+Based on a public-domain (CC0) concept car by Unity Fan,
+optimized by Darmstadt Graphics Group / Khronos contributors.
+
+Attribution: Darmstadt Graphics Group GmbH, Khronos Group,
+and Unity Fan (original CC0 mesh).
