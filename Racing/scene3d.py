@@ -15,6 +15,8 @@ from panda3d.core import (
     AmbientLight,
     CardMaker,
     DirectionalLight,
+    PerspectiveLens,
+    Spotlight,
     Filename,
     Fog,
     FrameBufferProperties,
@@ -128,10 +130,143 @@ def _make_ring(name, r_in, r_out, segs=32):
     return _make_quad_strip(name, quads, color=(1.0, 0.85, 0.35, 1.0), two_sided=True)
 
 
+
+LIGHTING_PRESETS = {
+    "day": {
+        "sky": (0.46, 0.72, 0.96, 1.0),
+        "ambient": (0.28, 0.30, 0.34, 1.0),
+        "sun": (1.18, 1.12, 0.98, 1.0),
+        "sun_hpr": (42.0, -48.0, 0.0),
+        "fill": (0.26, 0.33, 0.46, 1.0),
+        "fill_hpr": (-138.0, -24.0, 0.0),
+        "fog_color": (0.55, 0.76, 0.96),
+        "fog_range": (260.0, 720.0),
+        "road_scale": (0.72, 0.72, 0.75, 1.0),
+        "ground_scale": (0.85, 0.95, 0.82, 1.0),
+        "lights_on": False,
+    },
+    "bright_day": {
+        "sky": (0.58, 0.81, 0.99, 1.0),
+        "ambient": (0.50, 0.52, 0.56, 1.0),
+        "sun": (1.42, 1.38, 1.28, 1.0),
+        "sun_hpr": (36.0, -58.0, 0.0),
+        "fill": (0.40, 0.46, 0.56, 1.0),
+        "fill_hpr": (-140.0, -30.0, 0.0),
+        "fog_color": (0.66, 0.84, 0.99),
+        "fog_range": (300.0, 820.0),
+        "road_scale": (1.06, 1.06, 1.10, 1.0),
+        "ground_scale": (0.98, 1.06, 0.94, 1.0),
+        "lights_on": False,
+    },
+    "sunrise": {
+        "sky": (0.92, 0.62, 0.44, 1.0),
+        "ambient": (0.42, 0.34, 0.32, 1.0),
+        "sun": (1.45, 0.88, 0.50, 1.0),
+        "sun_hpr": (72.0, -16.0, 0.0),
+        "fill": (0.30, 0.33, 0.48, 1.0),
+        "fill_hpr": (-108.0, -28.0, 0.0),
+        "fog_color": (0.92, 0.66, 0.48),
+        "fog_range": (320.0, 880.0),
+        "road_scale": (0.88, 0.82, 0.78, 1.0),
+        "ground_scale": (0.88, 0.90, 0.76, 1.0),
+        "lights_on": False,
+    },
+    "cloudy": {
+        "sky": (0.62, 0.66, 0.70, 1.0),
+        "ambient": (0.58, 0.60, 0.63, 1.0),
+        "sun": (0.32, 0.34, 0.36, 1.0),
+        "sun_hpr": (20.0, -72.0, 0.0),
+        "fill": (0.22, 0.24, 0.27, 1.0),
+        "fill_hpr": (-160.0, -35.0, 0.0),
+        "fog_color": (0.64, 0.68, 0.72),
+        "fog_range": (180.0, 560.0),
+        "road_scale": (0.78, 0.79, 0.81, 1.0),
+        "ground_scale": (0.74, 0.80, 0.72, 1.0),
+        "lights_on": False,
+    },
+    "night": {
+        "sky": (0.03, 0.04, 0.09, 1.0),
+        "ambient": (0.15, 0.17, 0.26, 1.0),
+        "sun": (0.24, 0.28, 0.40, 1.0),
+        "sun_hpr": (42.0, -52.0, 0.0),
+        "fill": (0.09, 0.11, 0.18, 1.0),
+        "fill_hpr": (-138.0, -24.0, 0.0),
+        "fog_color": (0.03, 0.04, 0.09),
+        "fog_range": (340.0, 920.0),
+        "road_scale": (0.72, 0.75, 0.82, 1.0),
+        "ground_scale": (0.50, 0.58, 0.56, 1.0),
+        "lights_on": True,
+    },
+}
+
+# (length_Y, width_X, headlight_z, taillight_z, single_lamp, beam_len)
+_VEHICLE_LIGHT_SPEC = {
+    "racer":      (4.45, 1.88, 0.56, 0.68, False, 26.0),
+    "yellow_car": (4.45, 1.88, 0.58, 0.70, False, 15.0),
+    "pickup":     (5.25, 1.98, 0.82, 0.88, False, 16.0),
+    "box_truck":  (6.95, 2.36, 0.92, 1.05, False, 16.0),
+    "semi":       (14.1, 2.46, 1.02, 1.08, False, 18.0),
+    "motorcycle": (2.15, 0.75, 0.82, 0.78, True,  12.0),
+    "bicycle":    (1.75, 0.55, 0.78, 0.74, True,   7.0),
+}
+
+
+def _make_colored_quad_strip(name, quads, two_sided=False):
+    """Build a GeomNode with per-vertex RGBA colors: each quad is ((p0,c0),(p1,c1),(p2,c2),(p3,c3))."""
+    fmt = GeomVertexFormat.getV3n3c4()
+    vdata = GeomVertexData(name, fmt, Geom.UHStatic)
+    vdata.setNumRows(len(quads) * 4)
+    vw = GeomVertexWriter(vdata, "vertex")
+    nw = GeomVertexWriter(vdata, "normal")
+    cw = GeomVertexWriter(vdata, "color")
+    tris = GeomTriangles(Geom.UHStatic)
+    idx = 0
+    for (p0, c0), (p1, c1), (p2, c2), (p3, c3) in quads:
+        ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        vx, vy, vz = p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]
+        nx = uy * vz - uz * vy
+        ny = uz * vx - ux * vz
+        nz = ux * vy - uy * vx
+        nl = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        nx, ny, nz = nx / nl, ny / nl, nz / nl
+        for p, c in ((p0, c0), (p1, c1), (p2, c2), (p3, c3)):
+            vw.addData3f(*p)
+            nw.addData3f(nx, ny, nz)
+            cw.addData4f(*c)
+        tris.addVertices(idx, idx + 1, idx + 2)
+        tris.addVertices(idx, idx + 2, idx + 3)
+        idx += 4
+    geom = Geom(vdata)
+    geom.addPrimitive(tris)
+    node = GeomNode(name)
+    node.addGeom(geom)
+    np_node = NodePath(node)
+    if two_sided:
+        np_node.setTwoSided(True)
+    return np_node
+
+
+def _box_quads_world(cx, cy, cz, sx, sy, sz, color, yaw_rad=0.0):
+    """Return 6 world-space quads (p0,p1,p2,p3,color) for an oriented box."""
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    def xf(lx, ly, lz):
+        return (cx + lx * c - ly * s, cy + lx * s + ly * c, cz + lz)
+    faces = [
+        ((-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)),
+        ((-hx, hy, -hz), (hx, hy, -hz), (hx, -hy, -hz), (-hx, -hy, -hz)),
+        ((-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz)),
+        ((hx, hy, -hz), (-hx, hy, -hz), (-hx, hy, hz), (hx, hy, hz)),
+        ((hx, -hy, -hz), (hx, hy, -hz), (hx, hy, hz), (hx, -hy, hz)),
+        ((-hx, hy, -hz), (-hx, -hy, -hz), (-hx, -hy, hz), (-hx, hy, hz)),
+    ]
+    return [(xf(*a), xf(*b), xf(*c_), xf(*d), color) for (a, b, c_, d) in faces]
+
+
 class Scene3D:
     """Offscreen Panda3D scene using MetaDrive's real 3D car models and textures."""
 
-    def __init__(self, track, traffic_plan, bird_size=(1120, 400), wind_size=(540, 240), udp_size=(160, 120), randomize_traffic_colors=False):
+    def __init__(self, track, traffic_plan, bird_size=(1120, 400), wind_size=(540, 240), udp_size=(160, 120), randomize_traffic_colors=False, lighting_mode="day"):
         loadPrcFileData("", "window-type offscreen")
         loadPrcFileData("", "audio-library-name null")
         loadPrcFileData("", "notify-level error")
@@ -143,6 +278,11 @@ class Scene3D:
         self.loader = self.base.loader
         self.track = track
         self.randomize_traffic_colors = bool(randomize_traffic_colors)
+        self.lighting_mode = "day"
+        self._camera_buffers = []
+        self._ego_spotlights = []
+        self.racer_light_nodes = {}
+        self.traffic_light_nodes = {}
         self.assets_dir = os.path.join(os.path.dirname(metadrive.__file__), "assets")
         self.models_dir = os.path.join(self.assets_dir, "models")
         self.tex_dir = os.path.join(self.assets_dir, "textures")
@@ -150,6 +290,7 @@ class Scene3D:
         self._setup_lighting()
         self._build_environment()
         self._build_track()
+        self._build_streetlights()
 
         self.sphere_proto = self._load_model("sphere.egg")
         self.ring_proto = _make_ring("shockwave_proto", 0.72, 1.0, segs=36)
@@ -171,10 +312,24 @@ class Scene3D:
             self.racer_nodes[slot] = root
             self.racer_wheels[slot] = wheels
             self.racer_paint_nodes[slot] = paint_nodes
+            self.racer_light_nodes[slot] = self._attach_vehicle_lights(root, "racer")
+            slight = Spotlight("headlight_" + slot)
+            slight.setColor(Vec4(2.1, 2.02, 1.82, 1.0))
+            slight.setAttenuation(Vec3(1.0, 0.012, 0.0005))
+            slight.setExponent(10.0)
+            slens = PerspectiveLens()
+            slens.setFov(58.0)
+            slens.setNearFar(0.5, 85.0)
+            slight.setLens(slens)
+            slight_np = root.attachNewNode(slight)
+            slight_np.setPos(0.0, 2.25, 0.80)
+            slight_np.setHpr(0.0, -5.5, 0.0)
+            self._ego_spotlights.append(slight_np)
 
         # Build predetermined traffic: yellow cars plus the mixed traffic types
         self.traffic_nodes = {}
         self.traffic_wheels = {}
+        self.traffic_light_nodes = {}
         self.set_traffic_plan(traffic_plan)
 
         # Active 3D explosion visuals keyed by explosion id
@@ -196,6 +351,7 @@ class Scene3D:
                 self.udp_cams[slot][cid] = (ub, ut, uc)
 
         self._rendered_once = False
+        self.set_lighting(lighting_mode)
 
     def set_traffic_plan(self, traffic_plan, randomize_colors=None, color_rng=None):
         """(Re)build the 3D traffic vehicles for a traffic plan (before the race starts)."""
@@ -216,6 +372,11 @@ class Scene3D:
             root.reparentTo(self.render)
             self.traffic_nodes[p["id"]] = root
             self.traffic_wheels[p["id"]] = wheels
+            lnode = self._attach_vehicle_lights(root, kind)
+            if lnode is not None:
+                if not LIGHTING_PRESETS.get(self.lighting_mode, LIGHTING_PRESETS["day"])["lights_on"]:
+                    lnode.hide()
+                self.traffic_light_nodes[p["id"]] = lnode
 
     def _load_model(self, rel_path):
         p = os.path.join(self.models_dir, rel_path)
@@ -234,26 +395,222 @@ class Scene3D:
 
     def _setup_lighting(self):
         self.base.setBackgroundColor(0.46, 0.72, 0.96, 1.0)
-        amb = AmbientLight("ambient")
-        amb.setColor(Vec4(0.28, 0.30, 0.34, 1.0))
-        self.render.setLight(self.render.attachNewNode(amb))
+        self.amb_light = AmbientLight("ambient")
+        self.amb_light.setColor(Vec4(0.28, 0.30, 0.34, 1.0))
+        self.amb_np = self.render.attachNewNode(self.amb_light)
+        self.render.setLight(self.amb_np)
 
-        sun = DirectionalLight("sun")
-        sun.setColor(Vec4(1.18, 1.12, 0.98, 1.0))
-        sun_np = self.render.attachNewNode(sun)
-        sun_np.setHpr(42.0, -48.0, 0.0)
-        self.render.setLight(sun_np)
+        self.sun_light = DirectionalLight("sun")
+        self.sun_light.setColor(Vec4(1.18, 1.12, 0.98, 1.0))
+        self.sun_np = self.render.attachNewNode(self.sun_light)
+        self.sun_np.setHpr(42.0, -48.0, 0.0)
+        self.render.setLight(self.sun_np)
 
-        fill = DirectionalLight("fill")
-        fill.setColor(Vec4(0.26, 0.33, 0.46, 1.0))
-        fill_np = self.render.attachNewNode(fill)
-        fill_np.setHpr(-138.0, -24.0, 0.0)
-        self.render.setLight(fill_np)
+        self.fill_light = DirectionalLight("fill")
+        self.fill_light.setColor(Vec4(0.26, 0.33, 0.46, 1.0))
+        self.fill_np = self.render.attachNewNode(self.fill_light)
+        self.fill_np.setHpr(-138.0, -24.0, 0.0)
+        self.render.setLight(self.fill_np)
 
-        fog = Fog("sky_fog")
-        fog.setColor(0.55, 0.76, 0.96)
-        fog.setLinearRange(260.0, 720.0)
-        self.render.setFog(fog)
+        self.fog = Fog("sky_fog")
+        self.fog.setColor(0.55, 0.76, 0.96)
+        self.fog.setLinearRange(260.0, 720.0)
+        self.render.setFog(self.fog)
+
+    def set_lighting(self, mode="day"):
+        """Switch scene lighting preset in-place (zero allocations, safe across episodes)."""
+        key = str(mode or "day").lower()
+        if key not in LIGHTING_PRESETS:
+            key = "day"
+        p = LIGHTING_PRESETS[key]
+        self.lighting_mode = key
+
+        sky = p["sky"]
+        self.base.setBackgroundColor(*sky)
+        for buf in self._camera_buffers:
+            buf.setClearColor(sky)
+
+        self.amb_light.setColor(Vec4(*p["ambient"]))
+        self.sun_light.setColor(Vec4(*p["sun"]))
+        self.sun_np.setHpr(*p["sun_hpr"])
+        self.fill_light.setColor(Vec4(*p["fill"]))
+        self.fill_np.setHpr(*p["fill_hpr"])
+        self.fog.setColor(*p["fog_color"])
+        self.fog.setLinearRange(*p["fog_range"])
+
+        if hasattr(self, "road_node") and self.road_node is not None:
+            self.road_node.setColorScale(*p["road_scale"])
+        if hasattr(self, "ground_node") and self.ground_node is not None:
+            self.ground_node.setColorScale(*p["ground_scale"])
+
+        lights_on = bool(p["lights_on"])
+        if hasattr(self, "streetlight_glow_node") and self.streetlight_glow_node is not None:
+            if lights_on:
+                self.streetlight_glow_node.show()
+            else:
+                self.streetlight_glow_node.hide()
+        for lnode in self.racer_light_nodes.values():
+            if lnode is not None:
+                lnode.show() if lights_on else lnode.hide()
+        for lnode in self.traffic_light_nodes.values():
+            if lnode is not None:
+                lnode.show() if lights_on else lnode.hide()
+        for slight_np in self._ego_spotlights:
+            if lights_on:
+                self.render.setLight(slight_np)
+            else:
+                self.render.clearLight(slight_np)
+
+    def _build_streetlights(self):
+        """Build batched 3D roadside cobra-head streetlights + nighttime lamp glow & road light pools."""
+        tr = self.track
+        half_w = tr.width * 0.5
+        n_lamps = 26
+        pole_quads = []
+        bulb_quads = []
+        pool_quads = []
+
+        base_col = (0.48, 0.50, 0.54, 1.0)
+        pole_col = (0.24, 0.26, 0.30, 1.0)
+        hood_col = (0.20, 0.22, 0.26, 1.0)
+        bulb_col = (1.00, 0.94, 0.72, 1.0)
+
+        for idx in range(n_lamps):
+            s = (idx + 0.5) * (tr.length / n_lamps)
+            x, y, h, nx, ny = tr.frame_at(s)
+            side = 1.0 if (idx % 2 == 0) else -1.0
+            pole_lat = side * (half_w + 3.8)
+            px = x + nx * pole_lat
+            py = y + ny * pole_lat
+
+            # Inward vector toward road centerline: -side * (nx, ny)
+            ix, iy = -side * nx, -side * ny
+            inward_yaw = math.atan2(iy, ix) - math.pi * 0.5  # +Y local aligns with inward vector
+
+            # Concrete pedestal + tapered metallic pole (6.2m height frames cobra heads in windshield)
+            pole_quads.extend(_box_quads_world(px, py, 0.32, 0.46, 0.46, 0.64, base_col, inward_yaw))
+            pole_quads.extend(_box_quads_world(px, py, 3.40, 0.18, 0.18, 5.80, pole_col, inward_yaw))
+
+            # Curved/angled overhang arm extending 3.9m inward over road edge
+            arm1_x, arm1_y = px + ix * 1.10, py + iy * 1.10
+            pole_quads.extend(_box_quads_world(arm1_x, arm1_y, 6.26, 0.12, 2.30, 0.14, pole_col, inward_yaw))
+            arm2_x, arm2_y = px + ix * 2.85, py + iy * 2.85
+            pole_quads.extend(_box_quads_world(arm2_x, arm2_y, 6.46, 0.11, 1.75, 0.12, pole_col, inward_yaw))
+
+            # Cobra-head lamp housing at tip (3.9m inward from pole -> right over the lane edge!)
+            lx, ly = px + ix * 3.85, py + iy * 3.85
+            pole_quads.extend(_box_quads_world(lx, ly, 6.42, 0.44, 0.98, 0.20, hood_col, inward_yaw))
+
+            # Glowing lamp lens under cobra head (emissive, shown at night)
+            bulb_quads.extend(_box_quads_world(lx, ly, 6.28, 0.36, 0.76, 0.11, bulb_col, inward_yaw))
+
+            # Subtle vertical light cone mist under lamp + warm concentric road light pool
+            cone_segs = 8
+            r_top, r_bot = 0.24, 3.4
+            z_top, z_bot = 6.22, 0.12
+            c_top = (1.0, 0.92, 0.68, 0.14)
+            c_bot = (1.0, 0.88, 0.58, 0.0)
+            for k in range(cone_segs):
+                a0 = 2.0 * math.pi * k / cone_segs
+                a1 = 2.0 * math.pi * (k + 1) / cone_segs
+                p0 = (lx + math.cos(a0) * r_top, ly + math.sin(a0) * r_top, z_top)
+                p1 = (lx + math.cos(a1) * r_top, ly + math.sin(a1) * r_top, z_top)
+                p2 = (lx + math.cos(a1) * r_bot, ly + math.sin(a1) * r_bot, z_bot)
+                p3 = (lx + math.cos(a0) * r_bot, ly + math.sin(a0) * r_bot, z_bot)
+                pool_quads.append(((p0, c_top), (p1, c_top), (p2, c_bot), (p3, c_bot)))
+
+            # Road surface light pool centered under lamp over asphalt (z=0.036)
+            pool_cx = x + nx * (side * (half_w - 1.2))
+            pool_cy = y + ny * (side * (half_w - 1.2))
+            rings = [(0.0, 2.8, 0.38, 0.24), (2.8, 6.2, 0.24, 0.09), (6.2, 9.5, 0.09, 0.0)]
+            psegs = 12
+            for r0, r1, al0, al1 in rings:
+                c0 = (1.0, 0.90, 0.64, al0)
+                c1 = (1.0, 0.86, 0.56, al1)
+                for k in range(psegs):
+                    a0 = 2.0 * math.pi * k / psegs
+                    a1 = 2.0 * math.pi * (k + 1) / psegs
+                    p0 = (pool_cx + math.cos(a0) * r0, pool_cy + math.sin(a0) * r0, 0.036)
+                    p1 = (pool_cx + math.cos(a1) * r0, pool_cy + math.sin(a1) * r0, 0.036)
+                    p2 = (pool_cx + math.cos(a1) * r1, pool_cy + math.sin(a1) * r1, 0.036)
+                    p3 = (pool_cx + math.cos(a0) * r1, pool_cy + math.sin(a0) * r1, 0.036)
+                    pool_quads.append(((p0, c0), (p1, c0), (p2, c1), (p3, c1)))
+
+        self.streetlight_poles_node = _make_quad_strip("streetlight_poles", pole_quads, color=None, two_sided=False)
+        self.streetlight_poles_node.reparentTo(self.render)
+
+        self.streetlight_glow_node = self.render.attachNewNode("streetlight_glow")
+        bulbs = _make_quad_strip("streetlight_bulbs", bulb_quads, color=None, two_sided=False)
+        bulbs.setLightOff(1)
+        bulbs.reparentTo(self.streetlight_glow_node)
+
+        pools = _make_colored_quad_strip("streetlight_pools", pool_quads, two_sided=True)
+        pools.setLightOff(1)
+        pools.setTransparency(TransparencyAttrib.MAlpha)
+        pools.setDepthWrite(False)
+        pools.setBin("fixed", 20)
+        pools.reparentTo(self.streetlight_glow_node)
+        self.streetlight_glow_node.hide()
+
+    def _attach_vehicle_lights(self, root, kind):
+        """Attach lightweight emissive headlights, red taillights, and ground beam pool to a vehicle."""
+        spec = _VEHICLE_LIGHT_SPEC.get(kind)
+        if spec is None:
+            return None
+        L, W, hz, tz, single, beam_len = spec
+        hl = L * 0.5
+        lnode = root.attachNewNode("vehicle_lights")
+        lnode.setLightOff(1)
+
+        head_col = (1.00, 0.98, 0.88, 1.0)
+        tail_col = (1.00, 0.08, 0.06, 1.0)
+        xs = [0.0] if single else [-W * 0.34, W * 0.34]
+        lamp_w = 0.22 if single else max(0.24, W * 0.17)
+        lamp_h = 0.16 if single else 0.15
+
+        # Emissive headlamp & taillight lenses
+        lens_quads = []
+        for lx in xs:
+            lens_quads.extend(_box_quads_world(lx, hl + 0.02, hz - (0.08 if kind == "racer" else 0.0), lamp_w * 0.9, 0.07, lamp_h * 0.85, head_col))
+            lens_quads.extend(_box_quads_world(lx, -hl - 0.04, tz, lamp_w * 1.2, 0.08, lamp_h * 1.2, tail_col))
+        lenses = _make_quad_strip("vlights_lenses", lens_quads, color=None, two_sided=False)
+        lenses.reparentTo(lnode)
+
+        # Translucent forward headlight ground beam wedge + rear red glow halo
+        beam_quads = []
+        y0 = hl + 0.8
+        y1 = hl + beam_len * 0.45
+        y2 = hl + beam_len
+        w0 = max(0.65, W * 0.55)
+        w1 = max(2.2, W * 1.70)
+        w2 = max(4.2, W * 2.95)
+        c0 = (1.00, 0.97, 0.85, 0.24)
+        c1 = (1.00, 0.96, 0.82, 0.13)
+        c2 = (1.00, 0.94, 0.78, 0.00)
+        beam_quads.append((
+            ((-w0, y0, 0.045), c0), ((w0, y0, 0.045), c0),
+            ((w1, y1, 0.045), c1), ((-w1, y1, 0.045), c1),
+        ))
+        beam_quads.append((
+            ((-w1, y1, 0.045), c1), ((w1, y1, 0.045), c1),
+            ((w2, y2, 0.045), c2), ((-w2, y2, 0.045), c2),
+        ))
+        # Subtle red taillight glow pool behind rear bumper
+        rc0 = (1.00, 0.12, 0.08, 0.24)
+        rc1 = (1.00, 0.08, 0.05, 0.00)
+        rw0 = max(0.35, W * 0.45)
+        rw1 = max(0.95, W * 0.95)
+        beam_quads.append((
+            ((-rw0, -hl - 0.1, 0.045), rc0), ((rw0, -hl - 0.1, 0.045), rc0),
+            ((rw1, -hl - 3.2, 0.045), rc1), ((-rw1, -hl - 3.2, 0.045), rc1),
+        ))
+        beams = _make_colored_quad_strip("vlights_beams", beam_quads, two_sided=True)
+        beams.setTransparency(TransparencyAttrib.MAlpha)
+        beams.setDepthWrite(False)
+        beams.setBin("fixed", 21)
+        beams.reparentTo(lnode)
+
+        return lnode
 
     def _build_environment(self):
         # Grass ground plane
@@ -261,6 +618,7 @@ class Scene3D:
         cm.setFrame(-420.0, 420.0, -420.0, 420.0)
         cm.setUvRange((0, 0), (50, 50))
         ground = self.render.attachNewNode(cm.generate())
+        self.ground_node = ground
         ground.setP(-90.0)
         ground.setZ(-0.08)
         grass_tex = self._load_texture("grass1/GroundGrassGreen002_COL_1K.jpg")
@@ -399,6 +757,7 @@ class Scene3D:
         else:
             road.setColor(0.24, 0.24, 0.26, 1.0)
         road.reparentTo(self.render)
+        self.road_node = road
 
         curbs = _make_quad_strip("curbs", curb_quads, color=None, two_sided=True)
         curbs.reparentTo(self.render)
@@ -505,6 +864,7 @@ class Scene3D:
         tex = Texture()
         buf.setClearColor((0.46, 0.74, 0.98, 1.0))
         buf.setClearColorActive(True)
+        self._camera_buffers.append(buf)
         buf.addRenderTexture(tex, GraphicsOutput.RTMCopyRam)
         cam = self.base.makeCamera(buf)
         lens = cam.node().getLens()
