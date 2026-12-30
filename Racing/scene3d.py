@@ -159,16 +159,17 @@ LIGHTING_PRESETS = {
         "lights_on": False,
     },
     "sunrise": {
-        "sky": (0.92, 0.62, 0.44, 1.0),
-        "ambient": (0.42, 0.34, 0.32, 1.0),
-        "sun": (1.45, 0.88, 0.50, 1.0),
-        "sun_hpr": (72.0, -16.0, 0.0),
-        "fill": (0.30, 0.33, 0.48, 1.0),
-        "fill_hpr": (-108.0, -28.0, 0.0),
-        "fog_color": (0.92, 0.66, 0.48),
-        "fog_range": (320.0, 880.0),
-        "road_scale": (0.88, 0.82, 0.78, 1.0),
-        "ground_scale": (0.88, 0.90, 0.76, 1.0),
+        "sky": (0.43, 0.64, 0.87, 1.0),
+        "ambient": (0.50, 0.54, 0.63, 1.0),
+        "sun": (1.05, 0.88, 0.68, 1.0),
+        # Sun sits low in the sky, visible above the horizon on the main straight.
+        "sun_hpr": (106.0, -12.0, 0.0),
+        "fill": (0.20, 0.23, 0.30, 1.0),
+        "fill_hpr": (-74.0, -30.0, 0.0),
+        "fog_color": (0.80, 0.77, 0.73),
+        "fog_range": (150.0, 1100.0),
+        "road_scale": (0.80, 0.81, 0.84, 1.0),
+        "ground_scale": (0.84, 1.00, 0.82, 1.0),
         "lights_on": False,
     },
     "cloudy": {
@@ -443,6 +444,13 @@ class Scene3D:
         if hasattr(self, "ground_node") and self.ground_node is not None:
             self.ground_node.setColorScale(*p["ground_scale"])
 
+        if key == "sunrise":
+            if not hasattr(self, "sunrise_sky_node"):
+                self._build_sunrise_sky()
+            self.sunrise_sky_node.show()
+        elif hasattr(self, "sunrise_sky_node"):
+            self.sunrise_sky_node.hide()
+
         lights_on = bool(p["lights_on"])
         if hasattr(self, "streetlight_glow_node") and self.streetlight_glow_node is not None:
             if lights_on:
@@ -460,6 +468,139 @@ class Scene3D:
                 self.render.setLight(slight_np)
             else:
                 self.render.clearLight(slight_np)
+
+    def _build_sunrise_sky(self):
+        """Lightweight camera-centered sunrise dome, halo and sun (three draw calls)."""
+        from panda3d.core import OmniBoundingVolume, Shader
+
+        h, pitch, _ = LIGHTING_PRESETS["sunrise"]["sun_hpr"]
+        hr, pr = math.radians(h), math.radians(pitch)
+        to_sun = (math.sin(hr) * math.cos(pr), -math.cos(hr) * math.cos(pr), -math.sin(pr))
+        self._sunrise_sun_dir = to_sun
+        az = math.atan2(to_sun[1], to_sun[0])
+
+        stops = [
+            (-90.0, (0.80, 0.74, 0.69)),
+            (-8.0, (0.89, 0.75, 0.62)),
+            (0.0, (1.00, 0.77, 0.46)),
+            (1.8, (0.99, 0.75, 0.54)),
+            (3.8, (0.94, 0.71, 0.67)),
+            (6.0, (0.81, 0.72, 0.78)),
+            (8.5, (0.64, 0.72, 0.87)),
+            (12.0, (0.52, 0.69, 0.89)),
+            (20.0, (0.41, 0.63, 0.87)),
+            (40.0, (0.31, 0.54, 0.82)),
+            (90.0, (0.24, 0.45, 0.76)),
+        ]
+
+        def sky_color(elev, angle):
+            col = stops[-1][1]
+            for (e0, c0), (e1, c1) in zip(stops, stops[1:]):
+                if elev <= e1:
+                    t = max(0.0, min(1.0, (elev - e0) / (e1 - e0)))
+                    col = tuple(c0[k] + (c1[k] - c0[k]) * t for k in range(3))
+                    break
+            # Broaden the warm glow along the horizon on the side of the rising sun.
+            facing = (0.5 + 0.5 * math.cos(angle - az)) ** 3
+            glow = 0.48 * facing * math.exp(-abs(elev) / 7.0)
+            warm = (1.00, 0.80, 0.48)
+            return tuple(col[k] + (warm[k] - col[k]) * glow for k in range(3)) + (1.0,)
+
+        def point(elev, angle):
+            e = math.radians(elev)
+            return (math.cos(e) * math.cos(angle), math.cos(e) * math.sin(angle), math.sin(e))
+
+        elevations = [-90.0, -35.0, -8.0, -3.0] + [i * 1.0 for i in range(0, 17)] + [20.0, 26.0, 34.0, 45.0, 60.0, 90.0]
+        segs = 48
+        dome = []
+        for e0, e1 in zip(elevations, elevations[1:]):
+            for i in range(segs):
+                a0 = 2.0 * math.pi * i / segs
+                a1 = 2.0 * math.pi * (i + 1) / segs
+                dome.append(tuple((point(e, a), sky_color(e, a)) for e, a in
+                                  ((e0, a0), (e0, a1), (e1, a1), (e1, a0))))
+
+        # Local tangent basis around the direction of the sunrise light.
+        sx, sy, sz = to_sun
+        right = (-math.sin(az), math.cos(az), 0.0)
+        up = (-sy * 0.0 - math.cos(az) * sz, -math.sin(az) * sz, math.cos(pr))
+
+        def sun_point(radius_deg, angle):
+            r, t = math.radians(radius_deg), angle
+            return tuple(
+                to_sun[k] * math.cos(r)
+                + (right[k] * math.cos(t) + up[k] * math.sin(t)) * math.sin(r)
+                for k in range(3)
+            )
+
+        halo = []
+        rings = [0.0, 1.5, 2.5, 3.5, 5.0, 7.0, 10.0, 14.0, 19.0, 25.0]
+        hs = 40
+        for r0, r1 in zip(rings, rings[1:]):
+            def hc(r):
+                if r >= 25.0:
+                    alpha = 0.0
+                else:
+                    alpha = (0.62 * math.exp(-(r / 3.8) ** 2) + 0.25 * math.exp(-(r / 11.0) ** 2))
+                    alpha *= 1.0 - (r / 25.0) ** 4
+                return (1.0, 0.85, 0.55, alpha)
+            for i in range(hs):
+                t0, t1 = 2.0 * math.pi * i / hs, 2.0 * math.pi * (i + 1) / hs
+                halo.append(((sun_point(r0, t0), hc(r0)), (sun_point(r0, t1), hc(r0)),
+                             (sun_point(r1, t1), hc(r1)), (sun_point(r1, t0), hc(r1))))
+
+        disc = []
+        center_col = (1.0, 0.99, 0.88, 1.0)
+        edge_col = (1.0, 0.94, 0.70, 1.0)
+        fade_col = (1.0, 0.91, 0.64, 0.0)
+        for i in range(hs):
+            t0, t1 = 2.0 * math.pi * i / hs, 2.0 * math.pi * (i + 1) / hs
+            for r0, r1, c0, c1 in ((0.0, 1.45, center_col, edge_col), (1.45, 1.80, edge_col, fade_col)):
+                disc.append(((sun_point(r0, t0), c0), (sun_point(r0, t1), c0),
+                             (sun_point(r1, t1), c1), (sun_point(r1, t0), c1)))
+
+        shader = Shader.make(
+            Shader.SL_GLSL,
+            """#version 150
+uniform mat4 p3d_ViewMatrix;
+uniform mat4 p3d_ProjectionMatrix;
+in vec4 p3d_Vertex;
+in vec4 p3d_Color;
+out vec4 v_color;
+void main() {
+    vec3 d = mat3(p3d_ViewMatrix) * p3d_Vertex.xyz;
+    gl_Position = p3d_ProjectionMatrix * vec4(d * 10.0, 1.0);
+    v_color = p3d_Color;
+}
+""",
+            """#version 150
+in vec4 v_color;
+out vec4 fragColor;
+void main() {
+    fragColor = v_color;
+}
+""",
+        )
+        root = self.render.attachNewNode("sunrise_sky")
+        root.setShader(shader, 1)
+        root.setLightOff(1)
+        root.setFogOff(1)
+        root.setTextureOff(1)
+        root.setDepthWrite(False, 1)
+        root.setDepthTest(False, 1)
+        root.setTwoSided(True, 1)
+        for order, (name, quads) in enumerate((("sunrise_dome", dome), ("sunrise_halo", halo), ("sunrise_sun", disc))):
+            part = _make_colored_quad_strip(name, quads, two_sided=True)
+            part.reparentTo(root)
+            part.setBin("background", order, 1)
+            part.node().setBounds(OmniBoundingVolume())
+            part.node().setFinal(True)
+            if order > 0:
+                part.setTransparency(TransparencyAttrib.MAlpha, 1)
+            else:
+                part.setTransparency(TransparencyAttrib.MNone, 1)
+        root.hide()
+        self.sunrise_sky_node = root
 
     def _build_streetlights(self):
         """Build batched 3D roadside cobra-head streetlights + nighttime lamp glow & road light pools."""
